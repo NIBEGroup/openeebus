@@ -94,6 +94,37 @@ static inline bool StringEqualsIgnoreCase(const char* a, const char* b) {
 }
 
 /**
+ * @brief Case-insensitive equality of a buffer that is not NUL terminated and a string
+ *
+ * The whole of @p s has to match: a buffer holding only a prefix of it, or
+ * more than it, is not equal.
+ *
+ * @param buf Characters to compare, need not be NUL terminated (may be NULL)
+ * @param buf_len Number of characters in buf
+ * @param s NUL terminated string (may be NULL)
+ * @return true if buf holds exactly s, ignoring case
+ */
+bool StringBufferEqualsIgnoreCase(const char* buf, size_t buf_len, const char* s);
+
+/**
+ * @brief Case-insensitive string ordering, like strcasecmp() (which is not
+ * available on every platform)
+ * @param a First string (NULL sorts before any string)
+ * @param b Second string (NULL sorts before any string)
+ * @return <0, 0 or >0 if a is smaller than, equal to or bigger than b, ignoring case
+ */
+static inline int StringCompareIgnoreCase(const char* a, const char* b) {
+  if ((a == NULL) || (b == NULL)) {
+    return (a == b) ? 0 : ((a == NULL) ? -1 : 1);
+  }
+#ifdef _WIN32
+  return _stricmp(a, b);
+#else
+  return strcasecmp(a, b);
+#endif  // _WIN32
+}
+
+/**
  * @brief Dynamically allocates buffer and performs formatted sprintf() into it
  *
  * Transformed from Go fmt.Sprintf()
@@ -124,6 +155,39 @@ const char* StringRemoveToken(char* s, const char* token);
  *         for deallocating the returned string with StringDelete().
  */
 char* StringWithHex(const uint8_t* data, size_t data_len);
+
+/**
+ * @brief Converts a byte array into an uppercase hexadecimal string representation.
+ *
+ * Behaves exactly like StringWithHex() but emits the digits A-F in uppercase.
+ * Some EEBUS specifications require uppercase hexadecimal values on the wire,
+ * e.g. the certificate fingerprints and nonces of a SHIP Pairing Service TXT
+ * record (SHIP Pairing Service TS 1.0.0, section 5.4).
+ *
+ * @param data Pointer to the input byte array.
+ * @param data_len Length of the input byte array.
+ * @return A dynamically allocated string containing the uppercase hexadecimal
+ *         representation of the input byte array. The caller is responsible
+ *         for deallocating the returned string with StringDelete().
+ */
+char* StringWithHexUpper(const uint8_t* data, size_t data_len);
+
+/**
+ * @brief Converts a hexadecimal string into the byte array it represents.
+ *
+ * The inverse of StringWithHex() and StringWithHexUpper(). Digits of either
+ * case are accepted. The conversion is exact: the string must hold precisely
+ * two digits per requested byte and nothing else, so a value of the wrong
+ * length is rejected rather than silently truncated or zero padded.
+ *
+ * @param s NUL terminated hexadecimal string of 2 * @p data_len digits.
+ * @param data Buffer receiving the converted bytes.
+ * @param data_len Number of bytes to write to @p data.
+ * @return true if @p s was converted, false if it was NULL, of the wrong
+ *         length, or contained a character that is not a hexadecimal digit.
+ *         The contents of @p data are unspecified when false is returned.
+ */
+bool StringHexToBytes(const char* s, uint8_t* data, size_t data_len);
 
 /**
  * @brief Tokenizes a string based on specified delimiters.

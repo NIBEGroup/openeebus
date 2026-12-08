@@ -32,6 +32,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED True)
 
+set(OPENEEBUS_TESTS_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+get_filename_component(OPENEEBUS_SOURCE_DIR "${OPENEEBUS_TESTS_SOURCE_DIR}/.." ABSOLUTE)
+
 include(FetchContent)
 
 if(WIN32)
@@ -76,6 +79,10 @@ else()
   add_library(cjson ALIAS PkgConfig::CJSON)
 endif()
 
+# OpenSSL, for the suites covering the OpenSSL certificate backend.
+find_package(OpenSSL REQUIRED)
+set(OPEN_SSL_LIBRARIES OpenSSL::SSL OpenSSL::Crypto)
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fprofile-arcs -ftest-coverage")
 endif()
@@ -87,14 +94,14 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" OR CMAKE_C_COMPILER_ID MATCHES "GNU
   set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} --coverage")
 endif()
 
-set(MAIN_PROJ_SOURCES_PATH ${CMAKE_SOURCE_DIR}/../src)
-set(MOCKS_SOURCES_PATH ${CMAKE_SOURCE_DIR}/src/mocks)
+set(MAIN_PROJ_SOURCES_PATH ${OPENEEBUS_SOURCE_DIR}/src)
+set(MOCKS_SOURCES_PATH ${OPENEEBUS_TESTS_SOURCE_DIR}/unit_tests/mocks)
 
 set(PROJECT_INCLUDES_PATH
   ${GTestIncludes}
-  ${CMAKE_SOURCE_DIR}/..
-  ${CMAKE_CURRENT_SOURCE_DIR}/src
-  ${CMAKE_CURRENT_SOURCE_DIR}/src/mocks
+  ${OPENEEBUS_SOURCE_DIR}
+  ${OPENEEBUS_TESTS_SOURCE_DIR}/unit_tests
+  ${OPENEEBUS_TESTS_SOURCE_DIR}/unit_tests/mocks
 )
 
 set(GTEST_SOURCES
@@ -155,7 +162,10 @@ include(GoogleTest)
 
 enable_testing()
 
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/src)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/unit_tests)
+if(OPTION_INTEGRATION_TESTS AND TARGET heat_pump AND TARGET hems)
+  add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/integration_tests)
+endif()
 
 set(CTEST_ARGS -V CACHE STRING "ctest arguments")
 set(GENHTML_ARGS CACHE STRING "genhtml arguments")
