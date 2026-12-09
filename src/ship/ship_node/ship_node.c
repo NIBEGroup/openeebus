@@ -17,6 +17,7 @@
 #include <stdbool.h>
 #include <string.h>
 
+#include "node_connection.h"
 #include "node_connection_container.h"
 #include "node_connection_internal.h"
 #include "ship_node_internal.h"
@@ -555,6 +556,7 @@ void CloseShipConnection(ShipNode* self, ShipConnectionObject* sc, bool had_erro
   uint32_t retry_delay     = 0;
   bool discard             = false;
   bool is_superseded       = false;
+  bool pairing_cancelled   = false;
   NodeConnectionObject* nc = NODE_CONNECTION_CONTAINER_FIND_WITH_SHIP_CONNECTION(self->connections, sc);
   if (nc != NULL) {
     if (NODE_CONNECTION_IS_SUPERSEDED(nc, sc)) {
@@ -563,12 +565,13 @@ void CloseShipConnection(ShipNode* self, ShipConnectionObject* sc, bool had_erro
       NODE_CONNECTION_RELEASE_SUPERSEDED(nc, sc);
       is_superseded = true;
     } else {
-      discard     = NODE_CONNECTION(nc)->provisional && !NODE_CONNECTION(nc)->is_trusted;
-      ski         = StringCopy(NODE_CONNECTION_GET_SKI(nc));
-      retry_delay = NODE_CONNECTION_ON_CONNECTION_CLOSED(nc);
+      pairing_cancelled = NodeConnectionIsPairingCancelled(nc);
+      discard           = NODE_CONNECTION(nc)->provisional && !NODE_CONNECTION(nc)->is_trusted;
+      ski               = StringCopy(NODE_CONNECTION_GET_SKI(nc));
+      retry_delay       = NODE_CONNECTION_ON_CONNECTION_CLOSED(nc);
       if (discard) {
         NODE_CONNECTION_CONTAINER_REMOVE_WITH_SKI(self->connections, NODE_CONNECTION_GET_SKI(nc));
-      } else if (!self->cancel && (retry_delay > 0)) {
+      } else if (!self->cancel && !pairing_cancelled && (retry_delay > 0)) {
         NODE_CONNECTION_SCHEDULE_RETRY(nc, retry_delay);
       }
     }
@@ -589,7 +592,11 @@ void CloseShipConnection(ShipNode* self, ShipConnectionObject* sc, bool had_erro
     SHIP_NODE_READER_ON_REMOTE_SKI_DISCONNECTED(self->ship_node_reader, ski);
     ShipConnectionDelete(sc);
 
-    if (!self->cancel && !discard && (retry_delay == 0) && (ski != NULL)) {
+    if (pairing_cancelled && (ski != NULL)) {
+      EEBUS_MUTEX_LOCK(self->mutex);
+      NODE_CONNECTION_CONTAINER_REMOVE_WITH_SKI(self->connections, ski);
+      EEBUS_MUTEX_UNLOCK(self->mutex);
+    } else if (!self->cancel && !discard && (retry_delay == 0) && (ski != NULL)) {
       ShipNodeConnectToPendingSki(self, ski);
     }
   }
@@ -1121,6 +1128,10 @@ static bool ShipNodeFindServiceForPeer(ShipNode* self, NodeConnectionObject* nc,
 // Attempt a client connection for nc.  Must be called with mutex held;
 // nc must be non-NULL with no attempt already running.
 static void ShipNodeConnectToPendingSkiInternal(ShipNode* self, NodeConnectionObject* nc) {
+  if (NodeConnectionIsPairingCancelled(nc)) {
+    return;
+  }
+
   if (NODE_CONNECTION_IS_INBOUND_HANDSHAKE(nc)) {
     SHIP_NODE_DEBUG_PRINTF(
         "%s(), not dialling %.8s, its inbound handshake is running\n",
@@ -1701,29 +1712,39 @@ void ShipNodeCancelPairingSki(ShipNodeObject* self, const char* ski) {
   }
 
   EEBUS_MUTEX_LOCK(sn->mutex);
-  NodeConnectionObject* nc = NODE_CONNECTION_CONTAINER_FIND_WITH_SKI(sn->connections, ski);
-  ShipConnectionObject* sc = (nc == NULL) ? NULL : NODE_CONNECTION(nc)->connection;
-  const bool provisional   = (nc != NULL) && NODE_CONNECTION(nc)->provisional;
-  if (nc != NULL) {
+  NodeConnectionObject* nc         = NODE_CONNECTION_CONTAINER_FIND_WITH_SKI(sn->connections, ski);
+  ShipConnectionObject* sc         = NULL;
+  ShipConnectionObject* superseded = NULL;
+  bool provisional                 = false;
+  if ((nc != NULL) && !NodeConnectionIsPairingCancelled(nc)) {
+    provisional                              = NODE_CONNECTION(nc)->provisional;
     NODE_CONNECTION(nc)->pending_approval_id = 0;
+    sc                                       = NodeConnectionCancelPairing(nc);
+    if (sc == NULL) {
+      // No connection in flight: remove immediately. The removal must not leave
+      // behind an outbound connection that a simultaneous open replaced.
+      superseded = NODE_CONNECTION_TAKE_SUPERSEDED(nc);
+      NODE_CONNECTION_CONTAINER_REMOVE_WITH_SKI(sn->connections, ski);
+    }
   }
 
   EEBUS_MUTEX_UNLOCK(sn->mutex);
 
-  if (provisional && (sc != NULL)) {
-    SHIP_CONNECTION_ABORT_PENDING_HANDSHAKE(sc);
-  } else if (provisional) {
-    EEBUS_MUTEX_LOCK(sn->mutex);
-    NodeConnectionObject* const removed = NODE_CONNECTION_CONTAINER_FIND_WITH_SKI(sn->connections, ski);
-    // The removal must not leave behind an outbound connection that a simultaneous open replaced
-    ShipConnectionObject* const superseded = (removed == NULL) ? NULL : NODE_CONNECTION_TAKE_SUPERSEDED(removed);
-    NODE_CONNECTION_CONTAINER_REMOVE_WITH_SKI(sn->connections, ski);
-    EEBUS_MUTEX_UNLOCK(sn->mutex);
+  if (superseded != NULL) {
+    SHIP_CONNECTION_STOP(superseded);
+    ShipConnectionDelete(superseded);
+  }
 
-    if (superseded != NULL) {
-      SHIP_CONNECTION_STOP(superseded);
-      ShipConnectionDelete(superseded);
-    }
+  if (sc == NULL) {
+    return;
+  }
+
+  if (provisional) {
+    SHIP_CONNECTION_ABORT_PENDING_HANDSHAKE(sc);
+  } else {
+    // Keep the cancelled peer and its connection until the queued close
+    // callback performs the teardown and reports the disconnect.
+    SHIP_CONNECTION_CLOSE_CONNECTION(sc, true, 0, "pairing cancelled");
   }
 }
 

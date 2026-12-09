@@ -51,6 +51,7 @@ struct NodeConnection {
   char* expected_fingerprint;
   /** Fingerprint of the certificate presented on the current incoming connection. */
   char* peer_fingerprint;
+  bool pairing_cancelled;
   ServiceDetails* service_details;
   struct ShipNode* owner;
   EebusTimerObject* retry_timer;
