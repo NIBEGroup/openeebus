@@ -87,7 +87,7 @@ struct Mdns {
   const char* ski;
   EebusDeviceInfo* device_info;
   const char* service_name;
-  int port;
+  uint16_t port;
   bool autoaccept;
 
   OnMdnsEntriesFoundCallback on_entries_found_cb;
@@ -342,7 +342,7 @@ static void MdnsConstruct(
     const char* ski,
     const EebusDeviceInfo* device_info,
     const char* service_name,
-    int port,
+    uint16_t port,
     OnMdnsEntriesFoundCallback cb,
     void* ctx
 ) {
@@ -385,7 +385,7 @@ ShipMdnsObject* ShipMdnsCreate(
     const char* ski,
     const EebusDeviceInfo* device_info,
     const char* service_name,
-    int port,
+    uint16_t port,
     OnMdnsEntriesFoundCallback cb,
     void* ctx
 ) {
@@ -462,20 +462,35 @@ static void MdnsResolverFound(
   MdnsEntrySetHost(entry, host_name);
   MdnsEntrySetPort(entry, port);
 
+  MdnsEntryTxtRecordState txt_state = {0};
+
   AvahiStringList* it = txt;
   while (it != NULL) {
     char* key           = NULL;
     char* value         = NULL;
-    size_t value_length = 0;
-    avahi_string_list_get_pair(it, &key, &value, &value_length);
+    size_t value_len    = 0;
+    avahi_string_list_get_pair(it, &key, &value, &value_len);
 
+    EebusError txt_ret = kEebusErrorOk;
     if (key != NULL && value != NULL) {
-      MdnsEntrySetValue(entry, key, strlen(key), value, value_length);
-      avahi_free(key);
-      avahi_free(value);
+      txt_ret = MdnsEntryTxtRecordAdd(&txt_state, key, strlen(key), value, value_len);
     }
+
+    // avahi_free() accepts NULL, a key-only item has no value
+    avahi_free(key);
+    avahi_free(value);
+
+    if (txt_ret == kEebusErrorMemoryAllocate) {
+      // Reject the TXT record as a whole: the entry keeps the values it had
+      MdnsEntryTxtRecordDiscard(&txt_state);
+      MDNS_DEBUG_PRINTF("Ignoring the TXT record of %s: out of memory\n", entry->name);
+      return;
+    }
+
     it = avahi_string_list_get_next(it);
   }
+
+  MdnsEntryTxtRecordCommit(entry, &txt_state);
 
   const bool is_valid     = MdnsEntryIsValid(entry);
   const bool is_own_entry = is_valid && (strcmp(entry->ski, self->ski) == 0);
@@ -1288,7 +1303,7 @@ static EebusError Start(ShipMdnsObject* self) {
     return kEebusErrorInit;
   }
 
-  mdns->thread = EebusThreadCreate(MdnsThreadLoop, mdns, 4096);
+  mdns->thread = EebusThreadCreate(MdnsThreadLoop, mdns, 4096, "MdnsAvahi");
   if (mdns->thread == NULL) {
     MDNS_DEBUG_PRINTF("EebusThreadCreate() failed\n");
     return kEebusErrorThread;

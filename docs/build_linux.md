@@ -7,8 +7,7 @@ This document explains how to build and run OpenEEBUS by NIBE on a Linux system 
 Make sure you have installed the required dependencies. This includes the development files needed, such as
 headers and CMake configuration files.
 
-* [cJSON](https://github.com/DaveGamble/cJSON)
-* [libwebsockets](https://libwebsockets.org/)
+* [libwebsockets](https://libwebsockets.org/), unless you build with the [native WebSocket backend](native_websocket.md)
 * [mDNSResponder](https://github.com/apple-oss-distributions/mDNSResponder)
 
 You also need to make sure you have a GCC toolchain with CMake installed.

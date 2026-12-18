@@ -20,7 +20,6 @@
 
 #include "tests/unit_tests/spine/device/sender/sender_test_suite.h"
 
-#include "src/common/json.h"
 #include "tests/unit_tests/json.h"
 
 using testing::_;

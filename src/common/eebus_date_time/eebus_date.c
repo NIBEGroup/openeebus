@@ -22,6 +22,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "src/common/array_util.h"
 #include "src/common/eebus_malloc.h"

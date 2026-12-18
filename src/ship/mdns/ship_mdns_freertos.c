@@ -23,14 +23,13 @@
 
 #include "mdns.h"
 
-#include <freertos/FreeRTOS.h>
-#include <freertos/semphr.h>
-
 #include "src/common/array_util.h"
 #include "src/common/debug.h"
 #include "src/common/eebus_arguments.h"
 #include "src/common/eebus_device_info.h"
 #include "src/common/eebus_thread/eebus_thread.h"
+#include "src/common/freertos/freertos.h"
+#include "src/common/freertos/semphr.h"
 #include "src/ship/api/mdns_entry.h"
 #include "src/ship/api/ship_mdns_interface.h"
 #include "src/ship/api/ship_pairing_entry.h"
@@ -75,7 +74,7 @@ struct Mdns {
   const char* ski;
   EebusDeviceInfo* device_info;
   const char* service_name;
-  int port;
+  uint16_t port;
   bool autoaccept;
   Vector* found_entries;
   EebusThreadObject* thread;
@@ -125,7 +124,7 @@ static EebusError MdnsConstruct(
     const char* ski,
     const EebusDeviceInfo* device_info,
     const char* service_name,
-    int port,
+    uint16_t port,
     OnMdnsEntriesFoundCallback cb,
     void* ctx
 );
@@ -135,7 +134,7 @@ EebusError MdnsConstruct(
     const char* ski,
     const EebusDeviceInfo* device_info,
     const char* service_name,
-    int port,
+    uint16_t port,
     OnMdnsEntriesFoundCallback cb,
     void* ctx
 ) {
@@ -170,7 +169,7 @@ ShipMdnsObject* ShipMdnsCreate(
     const char* ski,
     const EebusDeviceInfo* device_info,
     const char* service_name,
-    int port,
+    uint16_t port,
     OnMdnsEntriesFoundCallback cb,
     void* ctx
 ) {
@@ -238,6 +237,8 @@ MdnsEntry* MdnsEntryCreateWithMdnsResult(mdns_result_t* result) {
   StringDelete((char*)host_local);
   MdnsEntrySetPort(entry, result->port);
 
+  MdnsEntryTxtRecordState txt_state = {0};
+
   for (size_t i = 0; i < result->txt_count; i++) {
     const char* key   = result->txt[i].key;
     const char* value = result->txt[i].value;
@@ -247,12 +248,20 @@ MdnsEntry* MdnsEntryCreateWithMdnsResult(mdns_result_t* result) {
       continue;
     }
 
-    const EebusError err = MdnsEntrySetValue(entry, key, strlen(key), value, strlen(value));
+    const EebusError err = MdnsEntryTxtRecordAdd(&txt_state, key, strlen(key), value, strlen(value));
+    if (err == kEebusErrorMemoryAllocate) {
+      // Reject the result as a whole
+      MdnsEntryTxtRecordDiscard(&txt_state);
+      MdnsEntryDelete(entry);
+      return NULL;
+    }
 
     if (err != kEebusErrorOk) {
-      MDNS_DEBUG_PRINTF("MdnsEntrySetValue() failed: %d, key = %s, value = %s\n", err, key, value);
+      MDNS_DEBUG_PRINTF("MdnsEntryTxtRecordAdd() failed: %d, key = %s, value = %s\n", err, key, value);
     }
   }
+
+  MdnsEntryTxtRecordCommit(entry, &txt_state);
 
   return entry;
 }
@@ -281,8 +290,8 @@ void MdnsProcessSearchResult(Mdns* mdns, mdns_result_t* results) {
   while (r) {
     MdnsEntry* const entry = MdnsEntryCreateWithMdnsResult(r);
     if (entry == NULL) {
+      // Skip this result only: the others are still processed and the results are freed below
       MDNS_DEBUG_PRINTF("Failed to create mDNS entry\n");
-      return;
     } else {
       if (MdnsEntryIsValid(entry) && (strcmp(entry->ski, mdns->ski) != 0)) {
         MDNS_DEBUG_PRINTF("Added entry: %s, ski: %s\n", entry->name, entry->ski);
@@ -459,6 +468,10 @@ void MdnsQueryPairingServices(Mdns* mdns) {
   }
 
   Vector* const found = VectorCreateWithDeallocator(ShipPairingEntryDeallocator);
+  if (found == NULL) {
+    mdns_query_results_free(results);
+    return;
+  }
 
   for (const mdns_result_t* r = results; r != NULL; r = r->next) {
     ShipPairingEntry* const entry = ShipPairingEntryCreateWithMdnsResult(r);
@@ -617,7 +630,7 @@ EebusError Start(ShipMdnsObject* self) {
     return ret;
   }
 
-  mdns->thread = EebusThreadCreate(MdnsBrowserLoop, mdns, 4096);
+  mdns->thread = EebusThreadCreate(MdnsBrowserLoop, mdns, 4096, "MdnsBrowse");
   if (mdns->thread == NULL) {
     MDNS_DEBUG_PRINTF("EebusThreadCreate() failed\n");
     DeregisterService(self);

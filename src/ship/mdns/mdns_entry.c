@@ -50,6 +50,7 @@
 
 #include "src/common/array_util.h"
 #include "src/common/debug.h"
+#include "src/common/eebus_assert.h"
 #include "src/common/eebus_errors.h"
 #include "src/common/string_util.h"
 #include "src/common/struct_util.h"
@@ -168,93 +169,170 @@ MdnsEntry* MdnsEntryCopy(const MdnsEntry* src) {
   return new_entry;
 }
 
-EebusError
-MdnsEntrySetValue(MdnsEntry* entry, const char* key_ptr, size_t key_size, const char* value_ptr, size_t value_size) {
-  if ((key_ptr == NULL) || (key_size == 0)) {
-    return kEebusErrorParse;
-  }
+static const MdnsEntryMapping mdns_entry_lut[] = {
+    MDNS_ENTRY_MAPPING("txtvers", txtvers),
+    MDNS_ENTRY_MAPPING("id", id),
+    MDNS_ENTRY_MAPPING("path", path),
+    MDNS_ENTRY_MAPPING("ski", ski),
+    MDNS_ENTRY_MAPPING("register", reg),
+    MDNS_ENTRY_MAPPING("brand", brand),
+    MDNS_ENTRY_MAPPING("type", type),
+    MDNS_ENTRY_MAPPING("model", model),
+};
 
-  if ((value_ptr == NULL) || (value_size == 0)) {
-    return kEebusErrorParse;
-  }
-
-  static const MdnsEntryMapping mdns_entry_lut[] = {
-      MDNS_ENTRY_MAPPING("txtvers", txtvers),
-      MDNS_ENTRY_MAPPING("id", id),
-      MDNS_ENTRY_MAPPING("path", path),
-      MDNS_ENTRY_MAPPING("ski", ski),
-      MDNS_ENTRY_MAPPING("register", reg),
-      MDNS_ENTRY_MAPPING("brand", brand),
-      MDNS_ENTRY_MAPPING("type", type),
-      MDNS_ENTRY_MAPPING("model", model),
-  };
-
-  const char** value = NULL;
+// Returns the entry of mdns_entry_lut[] having exactly the given key, or NULL if there is none
+static const MdnsEntryMapping* FindMapping(const char* key_ptr, size_t key_len) {
   for (size_t i = 0; i < ARRAY_SIZE(mdns_entry_lut); ++i) {
-    if (!strncmp(mdns_entry_lut[i].key, key_ptr, key_size)) {
-      value = (const char**)((const uint8_t*)entry + mdns_entry_lut[i].offset);
-      break;
+    // The whole key has to match: a prefix of a known key (e.g. "i" of "id") is not that key
+    if ((strlen(mdns_entry_lut[i].key) == key_len) && !strncmp(mdns_entry_lut[i].key, key_ptr, key_len)) {
+      return &mdns_entry_lut[i];
     }
   }
 
-  if (value == NULL) {
+  return NULL;
+}
+
+// The state of a txt record has a slot for every key of the table
+EEBUS_STATIC_ASSERT(
+    ARRAY_SIZE(mdns_entry_lut) == MDNS_ENTRY_TXT_KEYS_NUM,
+    "MdnsEntryTxtRecordState needs a slot per key"
+);
+
+EebusError MdnsEntryTxtRecordAdd(
+    MdnsEntryTxtRecordState* state,
+    const char* key_ptr,
+    size_t key_len,
+    const char* value_ptr,
+    size_t value_len
+) {
+  if (state == NULL) {
+    return kEebusErrorInputArgumentNull;
+  }
+
+  if ((key_ptr == NULL) || (key_len == 0) || (value_ptr == NULL) || (value_len == 0)) {
     return kEebusErrorParse;
-  };
+  }
 
-  *value = StringNCopy(value_ptr, value_size);
+  const MdnsEntryMapping* const mapping = FindMapping(key_ptr, key_len);
+  if (mapping == NULL) {
+    return kEebusErrorParse;
+  }
 
+  const size_t idx   = (size_t)(mapping - mdns_entry_lut);
+  const uint32_t bit = (uint32_t)1 << idx;
+  if ((state->seen_keys & bit) != 0) {
+    // If a key occurs more than once in a record, only its first occurrence is used (RFC 6763, 6.4)
+    MDNS_ENTRY_DEBUG_PRINTF("%s, Warning! Skipping duplicate key: %.*s\n", __func__, (int)key_len, key_ptr);
+    return kEebusErrorOk;
+  }
+
+  char* const copy = StringNCopy(value_ptr, value_len);
+  if (copy == NULL) {
+    return kEebusErrorMemoryAllocate;
+  }
+
+  // The key is taken only once its value is stored, so a failed attempt does not hide the next occurrence
+  state->pending[idx] = copy;
+  state->seen_keys |= bit;
   return kEebusErrorOk;
+}
+
+void MdnsEntryTxtRecordCommit(MdnsEntry* entry, MdnsEntryTxtRecordState* state) {
+  for (size_t i = 0; i < ARRAY_SIZE(mdns_entry_lut); ++i) {
+    if (state->pending[i] == NULL) {
+      continue;
+    }
+
+    const char** const value = (const char**)((const uint8_t*)entry + mdns_entry_lut[i].offset);
+
+    StringDelete((char*)*value);
+    *value            = state->pending[i];
+    state->pending[i] = NULL;
+  }
+
+  state->seen_keys = 0;
+}
+
+void MdnsEntryTxtRecordDiscard(MdnsEntryTxtRecordState* state) {
+  for (size_t i = 0; i < ARRAY_SIZE(mdns_entry_lut); ++i) {
+    StringDelete(state->pending[i]);
+    state->pending[i] = NULL;
+  }
+
+  state->seen_keys = 0;
 }
 
 EebusError MdnsEntryParseTxtRecord(MdnsEntry* entry, const char* txt_record, uint16_t txt_record_size) {
   const char* record_ptr = txt_record;
   size_t bytes_left      = txt_record_size;
 
+  MdnsEntryTxtRecordState state = {0};
+  EebusError result             = kEebusErrorOk;
+
   while (bytes_left > 0) {
-    const size_t record_size = *(const uint8_t*)record_ptr;
-    if ((record_size >= bytes_left) || (record_size < 3)) {
-      return kEebusErrorParse;
+    const size_t record_len = *(const uint8_t*)record_ptr;
+    if (record_len >= bytes_left) {  // The item runs past the end of the record, there is no way to go on
+      result = kEebusErrorParse;
+      break;
     }
 
     const char* const key_ptr    = record_ptr + 1;
-    const char* const assign_ptr = memchr(key_ptr, '=', record_size);
+    const char* const assign_ptr = memchr(key_ptr, '=', record_len);
     if (assign_ptr == NULL) {
-      MDNS_ENTRY_DEBUG_PRINTF("%s, Warning! Skipping record: %.*s\n", __func__, (int)record_size, key_ptr);
-      bytes_left -= record_size + 1;
-      record_ptr += record_size + 1;
+      MDNS_ENTRY_DEBUG_PRINTF("%s, Warning! Skipping record: %.*s\n", __func__, (int)record_len, key_ptr);
+      bytes_left -= record_len + 1;
+      record_ptr += record_len + 1;
       continue;
     }
 
     const char* const value_ptr = assign_ptr + 1;
 
-    const size_t key_size   = assign_ptr - key_ptr;
-    const size_t value_size = record_size - key_size - 1;
-    if ((key_size == 0) || (value_size == 0)) {
-      return kEebusErrorParse;
+    const size_t key_len   = assign_ptr - key_ptr;
+    const size_t value_len = record_len - key_len - 1;
+    if ((key_len == 0) || (value_len == 0)) {
+      // An empty key or value is reported, but the item is skipped like the backends skip it: later items count
+      result = kEebusErrorParse;
+    } else {
+      const EebusError ret = MdnsEntryTxtRecordAdd(&state, key_ptr, key_len, value_ptr, value_len);
+      if (ret == kEebusErrorMemoryAllocate) {
+        // The record is rejected as a whole: the entry keeps the values it had
+        MdnsEntryTxtRecordDiscard(&state);
+        return ret;
+      }
+
+      if (ret != kEebusErrorOk) {
+        MDNS_ENTRY_DEBUG_PRINTF(
+            "%s, Warning! Unsupported key: %.*s; value: %.*s\n",
+            __func__,
+            key_len,
+            key_ptr,
+            value_len,
+            value_ptr
+        );
+      }
     }
 
-    const EebusError ret = MdnsEntrySetValue(entry, key_ptr, key_size, value_ptr, value_size);
-    if (ret != kEebusErrorOk) {
-      MDNS_ENTRY_DEBUG_PRINTF(
-          "%s, Warning! Unsupported key: %.*s; value: %.*s\n",
-          __func__,
-          key_size,
-          key_ptr,
-          value_size,
-          value_ptr
-      );
-    }
-
-    bytes_left -= record_size + 1;
-    record_ptr += record_size + 1;
+    bytes_left -= record_len + 1;
+    record_ptr += record_len + 1;
   }
 
-  return (bytes_left == 0) ? kEebusErrorOk : kEebusErrorParse;
+  // The values collected so far are kept, also when an item of the record was malformed
+  MdnsEntryTxtRecordCommit(entry, &state);
+
+  return result;
 }
 
 EebusError MdnsEntrySetHost(MdnsEntry* entry, const char* host) {
-  entry->host = StringCopy(host);
-  return (entry->host == NULL) ? kEebusErrorMemoryAllocate : kEebusErrorOk;
+  // Copy first (host may point into the current value), then release the old one:
+  // an entry's host is updated repeatedly while a browse cycle sees its SRV/A records.
+  const char* const new_host = StringCopy(host);
+  if (new_host == NULL) {
+    return kEebusErrorMemoryAllocate;
+  }
+
+  StringDelete((char*)entry->host);
+  entry->host = new_host;
+  return kEebusErrorOk;
 }
 
 const char* MdnsEntryToUri(const MdnsEntry* entry) {
@@ -272,7 +350,7 @@ const char* MdnsEntryToUri(const MdnsEntry* entry) {
   return StringFmtSprintf("wss://%.*s:%d%s", (int)len, host, entry->port, entry->path);
 }
 
-void MdnsEntrySetPort(MdnsEntry* entry, int port) {
+void MdnsEntrySetPort(MdnsEntry* entry, uint16_t port) {
   entry->port = port;
 }
 

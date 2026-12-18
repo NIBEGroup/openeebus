@@ -21,12 +21,20 @@
 #ifndef SRC_SHIP_API_HTTP_SERVER_INTERFACE_H_
 #define SRC_SHIP_API_HTTP_SERVER_INTERFACE_H_
 
+#include <stdbool.h>
+#include <stddef.h>
+
 #include "src/common/eebus_errors.h"
 #include "src/ship/api/websocket_creator_interface.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif  // __cplusplus
+
+/**
+ * @brief Size of the buffer for a peer certificate fingerprint: 64 hexadecimal digits of SHA-256 and the NUL
+ */
+#define HTTP_SERVER_PEER_FINGERPRINT_SIZE 65u
 
 /**
  * @brief Server connection event type definition
@@ -84,24 +92,7 @@ struct HttpServerInterface {
   void (*destruct)(HttpServerObject* self);
   EebusError (*start)(HttpServerObject* self);
   void (*stop)(HttpServerObject* self);
-
-  /**
-   * @brief SHA-256 fingerprint of the certificate of the connecting peer
-   *
-   * Valid only while a WebsocketServerCallbackType call is on the stack, which
-   * is where a node decides whether to admit the peer. SHIP Pairing Service
-   * verifies this in place of an SKI (SHIP Pairing Service TS 1.0.0,
-   * section 10.2), and the callback receives only an SKI.
-   *
-   * Appended to the end of the table and may be NULL. Its signature carries the
-   * fingerprint out rather than into the callback, so that a backend
-   * implemented outside this repository neither has to change nor stops
-   * compiling.
-   *
-   * @return Fingerprint as uppercase hexadecimal digits, owned by the server,
-   *         or NULL if it is not known
-   */
-  const char* (*get_peer_fingerprint)(const HttpServerObject* self);
+  bool (*get_peer_fingerprint)(const HttpServerObject* self, const char* ski, char* buf, size_t buf_size);
 };
 
 /**
@@ -115,22 +106,6 @@ struct HttpServerObject {
  * @brief Http Server pointer typecast
  */
 #define HTTP_SERVER_OBJECT(obj) ((HttpServerObject*)(obj))
-
-/**
- * @brief Gets the fingerprint of the connecting peer's certificate
- *
- * A function rather than a macro, because the method is optional and has to be
- * checked for before it is called.
- *
- * @return Fingerprint, or NULL if the backend does not report one
- */
-static inline const char* HttpServerGetPeerFingerprint(const HttpServerObject* obj) {
-  if ((obj == NULL) || (obj->interface_->get_peer_fingerprint == NULL)) {
-    return NULL;
-  }
-
-  return obj->interface_->get_peer_fingerprint(obj);
-}
 
 /**
  * @brief Http Server Interface class pointer typecast
@@ -151,6 +126,12 @@ static inline const char* HttpServerGetPeerFingerprint(const HttpServerObject* o
  * @brief Http Server Stop caller definition
  */
 #define HTTP_SERVER_STOP(obj) (HTTP_SERVER_INTERFACE(obj)->stop(obj))
+
+/**
+ * @brief Http Server Get Peer Fingerprint caller definition
+ */
+#define HTTP_SERVER_GET_PEER_FINGERPRINT(obj, ski, buf, buf_size) \
+  (HTTP_SERVER_INTERFACE(obj)->get_peer_fingerprint(obj, ski, buf, buf_size))
 
 #ifdef __cplusplus
 }

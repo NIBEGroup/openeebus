@@ -48,6 +48,12 @@ extern "C" {
 #define SHIP_PAIRING_DIGEST_BUF_SIZE ((SHIP_PAIRING_DIGEST_SIZE * 2) + 1)
 
 /**
+ * @brief Minutes without SHIP Message Exchange before addCu-requests are
+ * processed again, section 4.3.1
+ */
+#define SHIP_PAIRING_REACTIVATION_MINUTES 15
+
+/**
  * @brief Curves this node can use for a SHIP connection
  *
  * Section 5.4 makes a request naming a curve the receiver does not support
@@ -104,6 +110,9 @@ typedef enum ShipPairingResult ShipPairingResult;
  * @param ctx Context given when the callback was registered
  */
 typedef void (*OnShipPairingEnabledCallback)(bool enabled, void* ctx);
+
+/** @brief Reports whether SHIP Message Exchange is active */
+typedef bool (*ShipPairingMessageExchangeStatusCallback)(void* ctx);
 
 /**
  * @brief One entry of the ring buffer
@@ -250,6 +259,13 @@ struct ShipPairingInterface {
    */
   void (*set_enabled_callback)(ShipPairingObject* self, OnShipPairingEnabledCallback cb, void* ctx);
 
+  /** @brief Registers the callback that reports whether SHIP Message Exchange is currently available. */
+  void (*set_message_exchange_status_callback)(
+      ShipPairingObject* self,
+      ShipPairingMessageExchangeStatusCallback cb,
+      void* ctx
+  );
+
   /**
    * @brief Reports whether a request could currently be accepted
    *
@@ -337,6 +353,10 @@ struct ShipPairingObject {
  */
 #define SHIP_PAIRING_SET_ENABLED_CALLBACK(obj, cb, ctx) \
   (SHIP_PAIRING_INTERFACE(obj)->set_enabled_callback(obj, cb, ctx))
+
+/** @brief shippairing Set Message Exchange Available Callback caller definition */
+#define SHIP_PAIRING_SET_MESSAGE_EXCHANGE_STATUS_CALLBACK(obj, cb, ctx) \
+  (SHIP_PAIRING_INTERFACE(obj)->set_message_exchange_status_callback(obj, cb, ctx))
 
 /**
  * @brief shippairing Is Enabled caller definition

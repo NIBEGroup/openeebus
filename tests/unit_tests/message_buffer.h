@@ -35,4 +35,17 @@ static inline void MessageBufferInitWithStringView(MessageBuffer* msg_buf, const
   MessageBufferInit(msg_buf, msg, msg_size);
 }
 
+struct ScopedMessageBuffer : MessageBuffer {
+  explicit ScopedMessageBuffer(std::string_view s) {
+    MessageBufferInitWithStringView(this, s);
+  }
+
+  ~ScopedMessageBuffer() {
+    MessageBufferRelease(this);
+  }
+
+  ScopedMessageBuffer(const ScopedMessageBuffer&)            = delete;
+  ScopedMessageBuffer& operator=(const ScopedMessageBuffer&) = delete;
+};
+
 #endif  // TESTS_UNIT_TESTS_MESSAGE_BUFFER_H_

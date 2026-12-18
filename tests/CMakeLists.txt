@@ -70,15 +70,6 @@ else()
   find_package(GTest CONFIG REQUIRED)
 endif()
 
-# Find cJSON - use pkg-config on Linux/macOS, find_package on Windows (vcpkg)
-if(WIN32)
-  find_package(cJSON REQUIRED)
-else()
-  pkg_check_modules(CJSON REQUIRED IMPORTED_TARGET libcjson)
-  # Create alias so existing 'cjson' references in subdirectories work
-  add_library(cjson ALIAS PkgConfig::CJSON)
-endif()
-
 # OpenSSL, for the suites covering the OpenSSL certificate backend.
 find_package(OpenSSL REQUIRED)
 set(OPEN_SSL_LIBRARIES OpenSSL::SSL OpenSSL::Crypto)

@@ -71,9 +71,21 @@ static void OnShipPairingAccepted(
     const char* trust_fingerprint,
     const char* trust_curve
 );
-static const char* GetQrCodeString(EebusServiceObject* self);
-static char*
-CreateQrCodeString(const char* ski, const char* ship_id, const char* brand, const char* type, const char* model);
+static void OnShipPairingEnabled(ShipNodeReaderObject* self, bool enabled);
+
+static void OnPeerConnected(ShipNodeReaderObject* self, const ShipPeerIdentity* peer);
+static bool GetShipPairingRingBuffer(EebusServiceObject* self, ShipPairingRingBuffer* ring_buffer);
+static bool SetShipPairingRingBuffer(EebusServiceObject* self, const ShipPairingRingBuffer* ring_buffer);
+static bool SetShipPairingSecret(EebusServiceObject* self, const uint8_t* secret, size_t secret_size);
+static bool IsShipPairingEnabled(EebusServiceObject* self);
+static bool ActivateShipPairingAddCu(EebusServiceObject* self);
+static void RegisterRemoteFingerprint(EebusServiceObject* self, const char* fingerprint);
+static EebusError
+RegisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint);
+
+static EebusError RestoreShipPairingPeer(EebusServiceObject* self, const char* ship_id, const char* fingerprint);
+bool GetShipPairingStatus(EebusServiceObject* self, EebusServiceShipPairingStatus* status);
+static EebusError AnnounceShipPairingRequest(EebusServiceObject* self, const ShipPairingEntry* entry);
 
 static const EebusServiceInterface service_methods = {
     .ship_node_reader_interface = {
@@ -86,22 +98,33 @@ static const EebusServiceInterface service_methods = {
         .on_ship_state_update         = OnHandleShipStateUpdate,
         .is_waiting_for_trust_allowed = IsWaitingForTrustAllowed,
         .on_ship_pairing_accepted     = OnShipPairingAccepted,
+        .on_ship_pairing_enabled      = OnShipPairingEnabled,
+        .on_peer_connected            = OnPeerConnected,
     },
 
-    .start                               = Start,
-    .stop                                = Stop,
-    .get_local_service                   = GetLocalService,
-    .get_local_device                    = GetLocalDevice,
-    .get_connection_state_with_ski       = GetConnectionStateWithSki,
-    .get_remote_service_details_with_ski = GetRemoteServiceDetailsWithSki,
-    .register_remote_ski                 = RegisterRemoteSki,
-    .unregister_remote_ski               = UnregisterRemoteSki,
-    .cancel_pairing_with_ski             = CancelPairingWithSki,
-    .approve_pending_handshake_with_ski  = ApprovePendingHandshakeWithSki,
-    .get_pending_waiting_ms_with_ski     = GetPendingWaitingMsWithSki,
-    .set_pairing_possible                = SetPairingPossible,
-    .get_local_ski                       = GetLocalSki,
-    .get_qr_code_string                  = GetQrCodeString,
+    .start                                    = Start,
+    .stop                                     = Stop,
+    .get_local_service                        = GetLocalService,
+    .get_local_device                         = GetLocalDevice,
+    .get_connection_state_with_ski            = GetConnectionStateWithSki,
+    .get_remote_service_details_with_ski      = GetRemoteServiceDetailsWithSki,
+    .register_remote_ski                      = RegisterRemoteSki,
+    .unregister_remote_ski                    = UnregisterRemoteSki,
+    .cancel_pairing_with_ski                  = CancelPairingWithSki,
+    .approve_pending_handshake_with_ski       = ApprovePendingHandshakeWithSki,
+    .get_pending_waiting_ms_with_ski          = GetPendingWaitingMsWithSki,
+    .set_pairing_possible                     = SetPairingPossible,
+    .get_local_ski                            = GetLocalSki,
+    .get_ship_pairing_ring_buffer             = GetShipPairingRingBuffer,
+    .set_ship_pairing_ring_buffer             = SetShipPairingRingBuffer,
+    .set_ship_pairing_secret                  = SetShipPairingSecret,
+    .is_ship_pairing_enabled                  = IsShipPairingEnabled,
+    .activate_ship_pairing_add_cu             = ActivateShipPairingAddCu,
+    .register_remote_fingerprint              = RegisterRemoteFingerprint,
+    .register_remote_fingerprint_with_ship_id = RegisterRemoteFingerprintWithShipId,
+    .restore_ship_pairing_peer                = RestoreShipPairingPeer,
+    .get_ship_pairing_status                  = GetShipPairingStatus,
+    .announce_ship_pairing_request            = AnnounceShipPairingRequest,
 };
 
 static EebusError ServiceConstruct(
@@ -111,33 +134,6 @@ static EebusError ServiceConstruct(
     const TlsCertificateObject* tls_certificate,
     ServiceReaderObject* service_reader
 );
-
-static char*
-CreateQrCodeString(const char* ski, const char* ship_id, const char* brand, const char* type, const char* model) {
-  if (StringIsEmpty(ski) || StringIsEmpty(ship_id)) {
-    return NULL;
-  }
-
-  char* const normalized_ski = StringToUpper(ski);
-  if (normalized_ski == NULL) {
-    return NULL;
-  }
-
-  StringRemoveToken(normalized_ski, " ");
-
-  const char* const grouped_ski = StringGroupByN(normalized_ski, 4);
-  StringDelete((char*)normalized_ski);
-  if (grouped_ski == NULL) {
-    return NULL;
-  }
-
-  char* qr_string = (char*)
-      StringFmtSprintf("SHIP;SKI:%s;ID:%s;BRAND:%s;TYPE:%s;MODEL:%s;", grouped_ski, ship_id, brand, type, model);
-
-  StringDelete((char*)grouped_ski);
-
-  return qr_string;
-}
 
 EebusError ServiceConstruct(
     EebusService* self,
@@ -155,7 +151,6 @@ EebusError ServiceConstruct(
   self->spine_local_device    = NULL;
   self->tls_certificate       = NULL;
   self->service_reader        = NULL;
-  self->ship_qr_code_string   = NULL;
 
   const char* const type    = EebusServiceConfigGetDeviceType(cfg);
   const char* const ship_id = EebusServiceConfigGetShipId(cfg);
@@ -177,11 +172,6 @@ EebusError ServiceConstruct(
     return kEebusErrorInit;
   }
 
-  self->ship_qr_code_string = CreateQrCodeString(ski, ship_id, brand, type, model);
-  if (self->ship_qr_code_string == NULL) {
-    return kEebusErrorInit;
-  }
-
   const NetworkManagementFeatureSetType feature_set = EebusServiceConfigGetFeatureSet(cfg);
 
   // Create the local SPINE device
@@ -191,7 +181,7 @@ EebusError ServiceConstruct(
   }
 
   const char* const service_name  = EebusServiceConfigGetMdnsServiceName(cfg);
-  const int32_t port              = EebusServiceConfigGetPort(cfg);
+  const uint16_t port             = EebusServiceConfigGetPort(cfg);
   const EebusTrustMode trust_mode = EebusServiceConfigGetTrustMode(cfg);
 
   self->tls_certificate = tls_certificate;
@@ -261,9 +251,6 @@ void Destruct(ShipNodeReaderObject* self) {
   EebusDeviceInfoDelete(service->device_info);
   service->device_info = NULL;
 
-  StringDelete(service->ship_qr_code_string);
-  service->ship_qr_code_string = NULL;
-
   EEBUS_SERVICE_DEBUG_PRINTF("EebusService::%s(): end\n", __func__);
 }
 
@@ -299,6 +286,21 @@ void OnHandleShipStateUpdate(ShipNodeReaderObject* self, const char* ski, SmeSta
   SERVICE_READER_ON_SHIP_STATE_UPDATE(EEBUS_SERVICE(self)->service_reader, ski, state);
 }
 
+static void OnPeerConnected(ShipNodeReaderObject* self, const ShipPeerIdentity* peer) {
+  ServiceReaderObject* const reader = EEBUS_SERVICE(self)->service_reader;
+  if (reader != NULL) {
+    SERVICE_READER_ON_PEER_CONNECTED(reader, peer);
+  }
+}
+
+static void OnShipPairingEnabled(ShipNodeReaderObject* self, bool enabled) {
+  EebusService* const service       = EEBUS_SERVICE(self);
+  ServiceReaderObject* const reader = service->service_reader;
+  if (reader != NULL) {
+    SERVICE_READER_ON_SHIP_PAIRING_ENABLED(reader, enabled);
+  }
+}
+
 /**
  * @brief Passes on a shippairing request that established trust
  *
@@ -317,10 +319,6 @@ void OnShipPairingAccepted(
   EebusService* const service = EEBUS_SERVICE(self);
 
   SERVICE_READER_ON_SHIP_PAIRING_ACCEPTED(service->service_reader, trust_ship_id, trust_fingerprint, trust_curve);
-}
-
-ShipNodeObject* EebusServiceGetShipNode(EebusServiceObject* self) {
-  return (self == NULL) ? NULL : EEBUS_SERVICE(self)->ship_node;
 }
 
 bool IsWaitingForTrustAllowed(ShipNodeReaderObject* self, const char* ski) {
@@ -396,7 +394,81 @@ const char* GetLocalSki(EebusServiceObject* self) {
   return service->local_service_details->ski;
 }
 
-const char* GetQrCodeString(EebusServiceObject* self) {
-  EebusService* const service = EEBUS_SERVICE(self);
-  return (service->ship_qr_code_string != NULL) ? service->ship_qr_code_string : "";
+bool GetShipPairingRingBuffer(EebusServiceObject* self, ShipPairingRingBuffer* ring_buffer) {
+  ShipPairingObject* const pairing = SHIP_NODE_GET_SHIP_PAIRING(EEBUS_SERVICE(self)->ship_node);
+  if (pairing == NULL) {
+    return false;
+  }
+
+  SHIP_PAIRING_GET_RING_BUFFER(pairing, ring_buffer);
+  return true;
+}
+
+bool SetShipPairingRingBuffer(EebusServiceObject* self, const ShipPairingRingBuffer* ring_buffer) {
+  ShipPairingObject* const pairing = SHIP_NODE_GET_SHIP_PAIRING(EEBUS_SERVICE(self)->ship_node);
+  if (pairing == NULL) {
+    return false;
+  }
+
+  SHIP_PAIRING_SET_RING_BUFFER(pairing, ring_buffer);
+  return true;
+}
+
+bool SetShipPairingSecret(EebusServiceObject* self, const uint8_t* secret, size_t secret_size) {
+  ShipPairingObject* const pairing = SHIP_NODE_GET_SHIP_PAIRING(EEBUS_SERVICE(self)->ship_node);
+  if (pairing == NULL) {
+    return false;
+  }
+
+  SHIP_PAIRING_SET_SECRET(pairing, secret, secret_size);
+  return true;
+}
+
+bool IsShipPairingEnabled(EebusServiceObject* self) {
+  ShipPairingObject* const pairing = SHIP_NODE_GET_SHIP_PAIRING(EEBUS_SERVICE(self)->ship_node);
+  if (pairing == NULL) {
+    return false;
+  }
+
+  return SHIP_PAIRING_IS_ENABLED(pairing);
+}
+
+bool ActivateShipPairingAddCu(EebusServiceObject* self) {
+  ShipPairingObject* const pairing = SHIP_NODE_GET_SHIP_PAIRING(EEBUS_SERVICE(self)->ship_node);
+  if (pairing == NULL) {
+    return false;
+  }
+
+  if (!SHIP_PAIRING_IS_ADD_CU_ACTIVATED(pairing)) {
+    SHIP_PAIRING_ACTIVATE_ADD_CU(pairing);
+  }
+
+  return true;
+}
+
+void RegisterRemoteFingerprint(EebusServiceObject* self, const char* fingerprint) {
+  SHIP_NODE_REGISTER_REMOTE_FINGERPRINT(EEBUS_SERVICE(self)->ship_node, fingerprint);
+}
+
+EebusError RegisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint) {
+  return SHIP_NODE_REGISTER_REMOTE_FINGERPRINT_WITH_SHIP_ID(EEBUS_SERVICE(self)->ship_node, ship_id, fingerprint);
+}
+
+bool GetShipPairingStatus(EebusServiceObject* self, EebusServiceShipPairingStatus* status) {
+  ShipPairingObject* const pairing = SHIP_NODE_GET_SHIP_PAIRING(EEBUS_SERVICE(self)->ship_node);
+  if (pairing == NULL) {
+    return false;
+  }
+
+  status->is_add_cu_activated = SHIP_PAIRING_IS_ADD_CU_ACTIVATED(pairing);
+  status->has_trusted_peer    = SHIP_PAIRING_HAS_TRUSTED_PEER(pairing);
+  return true;
+}
+
+EebusError AnnounceShipPairingRequest(EebusServiceObject* self, const ShipPairingEntry* entry) {
+  return SHIP_NODE_ANNOUNCE_SHIP_PAIRING_REQUEST(EEBUS_SERVICE(self)->ship_node, entry);
+}
+
+static EebusError RestoreShipPairingPeer(EebusServiceObject* self, const char* ship_id, const char* fingerprint) {
+  return SHIP_NODE_RESTORE_SHIP_PAIRING_PEER(EEBUS_SERVICE(self)->ship_node, ship_id, fingerprint);
 }

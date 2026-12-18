@@ -22,11 +22,11 @@ target_sources(
   # Main project sources
   ${EEBUS_DATE_TIME_SOURCES}
   ${EEBUS_DATA_SOURCES}
-  ${MAIN_PROJ_SOURCES_PATH}/common/json_impl_cjson.c
   ${MAIN_PROJ_SOURCES_PATH}/common/string_util.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/model/cmd.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/model/datagram.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/model/filter.c
+  ${MAIN_PROJ_SOURCES_PATH}/spine/model/entity_types.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/model/feature_types.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/model/model.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/model/possible_operations_types.c
@@ -85,7 +85,6 @@ target_link_libraries(
   ${TEST_NAME}
   PRIVATE
   ${PROJECT_LINK_LIBRARIES}
-  cjson
 )
 
 add_test(

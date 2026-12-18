@@ -51,7 +51,6 @@ target_sources(
   ${MAIN_PROJ_SOURCES_PATH}/common/eebus_device_info.c
   ${MAIN_PROJ_SOURCES_PATH}/common/string_util.c
   ${MAIN_PROJ_SOURCES_PATH}/common/eebus_data/eebus_data_list.c
-  ${MAIN_PROJ_SOURCES_PATH}/common/json_impl_cjson.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/feature/pending_reply.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/feature/pending_reply_container.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/feature/pending_result.c
@@ -101,7 +100,6 @@ target_link_libraries(
   ${TEST_NAME}
   PRIVATE
   ${PROJECT_LINK_LIBRARIES}
-  cjson
 )
 
 add_test(
@@ -129,7 +127,6 @@ target_sources(
 
   ${EEBUS_DATE_TIME_SOURCES}
   ${EEBUS_DATA_SOURCES}
-  ${MAIN_PROJ_SOURCES_PATH}/common/json_impl_cjson.c
   ${MAIN_PROJ_SOURCES_PATH}/common/string_util.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/model/entity_types.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/model/feature_types.c
@@ -169,7 +166,6 @@ target_link_libraries(
   ${PENDING_RESULT_TEST_NAME}
   PRIVATE
   ${PROJECT_LINK_LIBRARIES}
-  cjson
 )
 
 add_test(
@@ -197,7 +193,6 @@ target_sources(
 
   ${EEBUS_DATE_TIME_SOURCES}
   ${EEBUS_DATA_SOURCES}
-  ${MAIN_PROJ_SOURCES_PATH}/common/json_impl_cjson.c
   ${MAIN_PROJ_SOURCES_PATH}/common/string_util.c
   ${MAIN_PROJ_SOURCES_PATH}/common/vector.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/model/entity_types.c
@@ -239,7 +234,6 @@ target_link_libraries(
   ${PENDING_RESULT_CONTAINER_TEST_NAME}
   PRIVATE
   ${PROJECT_LINK_LIBRARIES}
-  cjson
 )
 
 add_test(
@@ -267,7 +261,6 @@ target_sources(
 
   ${EEBUS_DATE_TIME_SOURCES}
   ${EEBUS_DATA_SOURCES}
-  ${MAIN_PROJ_SOURCES_PATH}/common/json_impl_cjson.c
   ${MAIN_PROJ_SOURCES_PATH}/common/string_util.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/model/entity_types.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/model/feature_types.c
@@ -307,7 +300,6 @@ target_link_libraries(
   ${PENDING_REPLY_TEST_NAME}
   PRIVATE
   ${PROJECT_LINK_LIBRARIES}
-  cjson
 )
 
 add_test(
@@ -335,7 +327,6 @@ target_sources(
 
   ${EEBUS_DATE_TIME_SOURCES}
   ${EEBUS_DATA_SOURCES}
-  ${MAIN_PROJ_SOURCES_PATH}/common/json_impl_cjson.c
   ${MAIN_PROJ_SOURCES_PATH}/common/string_util.c
   ${MAIN_PROJ_SOURCES_PATH}/common/vector.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/model/entity_types.c
@@ -377,7 +368,6 @@ target_link_libraries(
   ${PENDING_REPLY_CONTAINER_TEST_NAME}
   PRIVATE
   ${PROJECT_LINK_LIBRARIES}
-  cjson
 )
 
 add_test(

@@ -365,7 +365,7 @@ TEST_F(ShipPairingTestSuite, KeepsThePairingWhenTheTrustedNodeReturns) {
   evaluator.SetAnnexASecret();
 
   bool available = false;
-  ShipPairingSetMessageExchangeAvailableCallback(evaluator.Get(), MessageExchangeAvailable, &available);
+  SHIP_PAIRING_SET_MESSAGE_EXCHANGE_STATUS_CALLBACK(evaluator.Get(), MessageExchangeAvailable, &available);
 
   const EntryPtr entry = AnnexAEntry();
   ASSERT_NE(entry, nullptr);
@@ -409,7 +409,7 @@ TEST_F(ShipPairingTestSuite, DoesNotReactivateWhileTheCurrentPeerCanExchangeMess
   evaluator.SetAnnexASecret();
 
   bool available = true;
-  ShipPairingSetMessageExchangeAvailableCallback(evaluator.Get(), MessageExchangeAvailable, &available);
+  SHIP_PAIRING_SET_MESSAGE_EXCHANGE_STATUS_CALLBACK(evaluator.Get(), MessageExchangeAvailable, &available);
   const EntryPtr entry = AnnexAEntry();
   ASSERT_NE(entry, nullptr);
   ASSERT_EQ(SHIP_PAIRING_EVALUATE(evaluator.Get(), entry.get()), kShipPairingResultAccepted);
@@ -432,7 +432,7 @@ TEST_F(ShipPairingTestSuite, CountsAFullReactivationIntervalFromConnectionLoss) 
   evaluator.SetAnnexASecret();
 
   bool available = true;
-  ShipPairingSetMessageExchangeAvailableCallback(evaluator.Get(), MessageExchangeAvailable, &available);
+  SHIP_PAIRING_SET_MESSAGE_EXCHANGE_STATUS_CALLBACK(evaluator.Get(), MessageExchangeAvailable, &available);
   const EntryPtr entry = AnnexAEntry();
   ASSERT_NE(entry, nullptr);
   ASSERT_EQ(SHIP_PAIRING_EVALUATE(evaluator.Get(), entry.get()), kShipPairingResultAccepted);
@@ -716,7 +716,7 @@ TEST_F(ShipPairingTestSuite, TimeoutDoesNotOverwriteActivationChangedDuringAvail
   ASSERT_EQ(SHIP_PAIRING_EVALUATE(evaluator.Get(), entry.get()), kShipPairingResultAccepted);
 
   CallbackGate gate;
-  ShipPairingSetMessageExchangeAvailableCallback(
+  SHIP_PAIRING_SET_MESSAGE_EXCHANGE_STATUS_CALLBACK(
       evaluator.Get(),
       [](void* ctx) {
         static_cast<CallbackGate*>(ctx)->Block();

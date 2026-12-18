@@ -19,9 +19,12 @@
 #include <stdint.h>
 #include <time.h>
 
+#include <string.h>
+
 #include "src/common/array_util.h"
 #include "src/common/debug.h"
 #include "src/common/eebus_arguments.h"
+#include "src/common/eebus_data/eebus_data_tag_types.h"
 #include "src/common/eebus_errors.h"
 #include "src/common/eebus_malloc.h"
 #include "src/common/eebus_mutex/eebus_mutex.h"
@@ -34,10 +37,8 @@
 #include "src/ship/api/data_reader_interface.h"
 #include "src/ship/api/data_writer_interface.h"
 #include "src/ship/api/info_provider_interface.h"
-#include "src/ship/api/ship_message.h"
 #include "src/ship/api/tls_certificate_interface.h"
 #include "src/ship/api/websocket_creator_interface.h"
-#include "src/ship/model/model.h"
 #include "src/ship/model/types.h"
 #include "src/ship/ship_connection/client.h"
 #include "src/ship/ship_connection/server.h"
@@ -48,6 +49,11 @@
 #include "src/ship/ship_connection/ship_message_serialize.h"
 #include "src/ship/ship_connection/types.h"
 #include "src/ship/websocket/websocket.h"
+
+/** Stack size of the SHIP connection thread in bytes, can be overridden with a compile definition */
+#ifndef EEBUS_SHIP_CONNECTION_STACK_SIZE
+#define EEBUS_SHIP_CONNECTION_STACK_SIZE (4 * 1024)
+#endif
 
 static EebusError Start(ShipConnectionObject* self, WebsocketCreatorObject* websocket_creator);
 static void Stop(ShipConnectionObject* self);
@@ -65,21 +71,20 @@ static uint32_t GetPendingWaitingMs(ShipConnectionObject* self);
 static void ShipConnectionTimeoutCallback(void* timer_data);
 
 static const ShipConnectionInterface ship_connection_methods = {
-    .data_writer_interface =
-        {
-            .destruct = Destruct,
-            .write_message = WriteMessage,
-        },
+    .data_writer_interface = {
+        .destruct      = Destruct,
+        .write_message = WriteMessage,
+    },
 
-    .start = Start,
-    .stop = Stop,
-    .get_websocket_connection = GetWebsocketConnection,
-    .close_connection = CloseConnection,
-    .get_remote_ski = GetRemoteSki,
+    .start                     = Start,
+    .stop                      = Stop,
+    .get_websocket_connection  = GetWebsocketConnection,
+    .close_connection          = CloseConnection,
+    .get_remote_ski            = GetRemoteSki,
     .approve_pending_handshake = ApprovePendingHandshake,
-    .abort_pending_handshake = AbortPendingHandshake,
-    .get_state = GetState,
-    .get_pending_waiting_ms = GetPendingWaitingMs,
+    .abort_pending_handshake   = AbortPendingHandshake,
+    .get_state                 = GetState,
+    .get_pending_waiting_ms    = GetPendingWaitingMs,
 };
 
 void ShipConnectionConstruct(
@@ -111,12 +116,13 @@ void ShipConnectionConstruct(
   self->prolongation_request_reply_timer = EebusTimerCreate(ShipConnectionTimeoutCallback, self);
 
   self->last_received_waiting_value = 0;
-  self->trust_decision              = kShipConnectionTrustDecisionNone;
-  self->trust_decision_id           = 0;
-  self->trust_accept_cb             = NULL;
-  self->trust_accept_ctx            = NULL;
-  self->remote_hello_ready          = false;
-  self->shutdown_once               = false;
+
+  self->trust_decision     = kShipConnectionTrustDecisionNone;
+  self->trust_decision_id  = 0;
+  self->trust_accept_cb    = NULL;
+  self->trust_accept_ctx   = NULL;
+  self->remote_hello_ready = false;
+  self->shutdown_once      = false;
 
   self->cancel    = false;
   self->msg_queue = NULL;
@@ -224,7 +230,7 @@ EebusError ShipConnectionTryStart(ShipConnection* self, WebsocketCreatorObject* 
   }
 
 #ifndef GTEST
-  self->thread = EebusThreadCreate(ShipConnectionLoop, self, 4 * 1024);
+  self->thread = EebusThreadCreate(ShipConnectionLoop, self, EEBUS_SHIP_CONNECTION_STACK_SIZE, "ShipConn");
   if (self->thread == NULL) {
     SHIP_CONNECTION_DEBUG_PRINTF("%s(), start thread failed\n", __func__);
     return kEebusErrorThread;
@@ -358,10 +364,10 @@ void CloseConnection(ShipConnectionObject* self, bool safe, int32_t code, const 
                            || (state == kSmeHelloStateRemoteAbortDone) || (state == kSmeHelloStateRejected);
 
   // this may not be used for Connection Data Exchange is entered!
-  if (safe && state == kDataExchange) {
+  if ((safe) && (state == kDataExchange)) {
     // SHIP 13.4.7: Connection Termination Announce
     const ConnectionClose sme_close = {
-        .phase  = kConnectionClosePhaseTypeAnnounce,
+        .phase  = &(ConnectionClosePhaseType){kConnectionClosePhaseTypeAnnounce},
         .reason = reason,
     };
 
@@ -617,10 +623,13 @@ bool ShipConnectionEvaluateInitMsg(const MessageBuffer* buf) {
 
 EebusError ShipConnectionSerializeAndSendMessage(ShipConnection* self, const void* message, MsgValueType value_type) {
   ShipMessageSerializeObject* const serialize = ShipMessageSerializeCreate(message, value_type);
+  if (serialize == NULL) {
+    return kEebusErrorParse;
+  }
 
   MessageBuffer* const buf = SHIP_MESSAGE_SERIALIZE_GET_BUFFER(serialize);
 
-  if (buf == NULL) {
+  if ((buf == NULL) || (buf->data == NULL) || (buf->data_size == 0)) {
     return kEebusErrorParse;
   }
 
@@ -631,21 +640,11 @@ EebusError ShipConnectionSerializeAndSendMessage(ShipConnection* self, const voi
 
 EebusError
 SmeHelloStateSendHelloMsg(ShipConnection* self, ConnectionHelloPhase phase, uint32_t wait_duration, bool prolongation) {
-  ConnectionHello sme_hello = {.phase = phase};
-
-  if (wait_duration > 0) {
-    sme_hello.waiting  = &sme_hello.waiting_val;
-    *sme_hello.waiting = wait_duration;  // milliseconds assumed
-  } else {
-    sme_hello.waiting = NULL;
-  }
-
-  if (prolongation) {
-    sme_hello.prolongation_request  = &sme_hello.prolongation_request_val;
-    *sme_hello.prolongation_request = prolongation;
-  } else {
-    sme_hello.prolongation_request = NULL;
-  }
+  const ConnectionHello sme_hello = {
+      .phase                = &phase,
+      .waiting              = (wait_duration > 0) ? &(uint32_t){wait_duration} : NULL,
+      .prolongation_request = prolongation ? &(bool){prolongation} : NULL,
+  };
 
   const EebusError ret = ShipConnectionSerializeAndSendMessage(self, &sme_hello, kSmeHello);
   return ret;
@@ -679,7 +678,7 @@ void SmeHelloStateCommonUpdateHelloMessageSendProcedure(ShipConnection* self, co
     remaining_time = EEBUS_TIMER_GET_REMAINING_TIME(self->wait_for_ready_timer);
   }
 
-  if (SmeHelloStateSendHelloMsg(self, msg->phase, remaining_time, false) != kEebusErrorOk) {
+  if (SmeHelloStateSendHelloMsg(self, *msg->phase, remaining_time, false) != kEebusErrorOk) {
     ShipConnectionSetSmeState(self, kSmeHelloStateAbort);
   }
 }
@@ -700,18 +699,22 @@ void SmeHelloStateCommonProlongationRequestAndUpdateMessageSendProcedure(
 
 void SmeHelloReadyStateEvaluateReceivedHelloMessage(ShipConnection* self) {
   ShipMessageDeserializeObject* const deserialize = ShipMessageDeserializeCreate(&self->msg);
+  MessageBufferRelease(&self->msg);
+  if (deserialize == NULL) {
+    ShipConnectionSetSmeState(self, kSmeHelloStateAbort);
+    return;
+  }
 
   if (SHIP_MESSAGE_DESERIALIZE_GET_VALUE_TYPE(deserialize) != kSmeHello) {
     ShipConnectionSetSmeState(self, kSmeHelloStateAbort);
     ShipMessageDeserializeDelete(deserialize);
-    MessageBufferRelease(&self->msg);
     return;
   }
 
   const ConnectionHello* const sme_hello = (ConnectionHello*)SHIP_MESSAGE_DESERIALIZE_GET_VALUE(deserialize);
 
-  if (sme_hello != NULL) {
-    switch (sme_hello->phase) {
+  if ((sme_hello != NULL) && (sme_hello->phase != NULL)) {
+    switch (*sme_hello->phase) {
       case kConnectionHelloPhaseReady: {
         ShipConnectionSetSmeState(self, kSmeHelloStateOk);
         break;
@@ -738,7 +741,6 @@ void SmeHelloReadyStateEvaluateReceivedHelloMessage(ShipConnection* self) {
   }
 
   ShipMessageDeserializeDelete(deserialize);
-  MessageBufferRelease(&self->msg);
 }
 
 void SmeHelloStateReadyListen(ShipConnection* self) {
@@ -818,18 +820,22 @@ void SmeHelloStateCheckWaitingSubelement(ShipConnection* self, const ConnectionH
 
 void SmeHelloPendingStateEvaluateReceivedHelloMessage(ShipConnection* self) {
   ShipMessageDeserializeObject* const deserialize = ShipMessageDeserializeCreate(&self->msg);
+  MessageBufferRelease(&self->msg);
+  if (deserialize == NULL) {
+    ShipConnectionSetSmeState(self, kSmeHelloStateAbort);
+    return;
+  }
 
   if (SHIP_MESSAGE_DESERIALIZE_GET_VALUE_TYPE(deserialize) != kSmeHello) {
     ShipConnectionSetSmeState(self, kSmeHelloStateAbort);
     ShipMessageDeserializeDelete(deserialize);
-    MessageBufferRelease(&self->msg);
     return;
   }
 
   const ConnectionHello* const sme_hello = (ConnectionHello*)SHIP_MESSAGE_DESERIALIZE_GET_VALUE(deserialize);
 
-  if (sme_hello != NULL) {
-    switch (sme_hello->phase) {
+  if ((sme_hello != NULL) && (sme_hello->phase != NULL)) {
+    switch (*sme_hello->phase) {
       case kConnectionHelloPhaseReady: {
         // The peer announces "ready" once and does not repeat it.
         self->remote_hello_ready = true;
@@ -858,7 +864,6 @@ void SmeHelloPendingStateEvaluateReceivedHelloMessage(ShipConnection* self) {
   }
 
   ShipMessageDeserializeDelete(deserialize);
-  MessageBufferRelease(&self->msg);
 }
 
 void SmeHelloStatePendingListen(ShipConnection* self) {
@@ -952,7 +957,9 @@ void SmeHelloStateAbort(ShipConnection* self) {
 
 void SmeProtHandshakeStateAbort(ShipConnection* self, MessageProtocolHandshakeErrorType error) {
   EEBUS_TIMER_STOP(self->wait_for_ready_timer);
-  MessageProtocolHandshakeError sme_prot_hs_err = {.error = error};
+  const MessageProtocolHandshakeError sme_prot_hs_err = {
+      .error = &(int32_t){(int32_t)error},
+  };
 
   const EebusError ret = ShipConnectionSerializeAndSendMessage(self, &sme_prot_hs_err, kSmeProtocolHandshakeError);
 
@@ -970,20 +977,15 @@ EebusError SmePinStateCommonPinRequirementSendProcedure(
     PinStateType node_pin_state,
     const PinInputPermissionType* node_input_permission
 ) {
-  ConnectionPinState sme_pin_state = {
-      .pin_state = node_pin_state,
-  };
-
-  if ((node_pin_state == kPinStateTypeNone) || (node_pin_state == kPinStateTypePinOk)) {
-    sme_pin_state.input_permission = NULL;
-  } else {
-    if (node_input_permission != NULL) {
-      sme_pin_state.input_permission  = &sme_pin_state.input_permission_val;
-      *sme_pin_state.input_permission = *node_input_permission;
-    } else {
-      return kEebusErrorInputArgument;
-    }
+  const bool needs_perm = (node_pin_state != kPinStateTypeNone) && (node_pin_state != kPinStateTypePinOk);
+  if ((needs_perm) && (node_input_permission == NULL)) {
+    return kEebusErrorInputArgument;
   }
+
+  const ConnectionPinState sme_pin_state = {
+      .pin_state        = &node_pin_state,
+      .input_permission = needs_perm ? (PinInputPermissionType*)node_input_permission : NULL,
+  };
 
   const EebusError ret = ShipConnectionSerializeAndSendMessage(self, &sme_pin_state, kSmeConnectionPinState);
 
@@ -1061,23 +1063,28 @@ void SmePinStateCheckInit(ShipConnection* self) {
   }
 
   ShipMessageDeserializeObject* const deserialize = ShipMessageDeserializeCreate(&self->msg);
-  if (SHIP_MESSAGE_DESERIALIZE_GET_VALUE_TYPE(deserialize) != kSmeConnectionPinState) {
+  MessageBufferRelease(&self->msg);
+  if (deserialize == NULL) {
     ShipConnectionSetSmeState(self, kSmeHelloStateAbort);
-    ShipMessageDeserializeDelete(deserialize);
-    MessageBufferRelease(&self->msg);
     return;
   }
 
-  const ConnectionPinState* const pin_state = (ConnectionPinState*)SHIP_MESSAGE_DESERIALIZE_GET_VALUE(deserialize);
-  if (pin_state != NULL) {
-    SmePinStateCheckPinStateAndRequirement(self, pin_state->pin_state, pin_state->input_permission);
+  if (SHIP_MESSAGE_DESERIALIZE_GET_VALUE_TYPE(deserialize) != kSmeConnectionPinState) {
+    ShipConnectionSetSmeState(self, kSmeHelloStateAbort);
+    ShipMessageDeserializeDelete(deserialize);
+    return;
+  }
+
+  const ConnectionPinState* const pin_state
+      = (const ConnectionPinState*)SHIP_MESSAGE_DESERIALIZE_GET_VALUE(deserialize);
+  if ((pin_state != NULL) && (pin_state->pin_state != NULL)) {
+    SmePinStateCheckPinStateAndRequirement(self, *pin_state->pin_state, pin_state->input_permission);
   } else {
     SHIP_CONNECTION_DEBUG_PRINTF("%s(), Error deserializing PIN init message\n", __func__);
     ShipConnectionSetSmeState(self, kSmeHelloStateAbort);
   }
 
   ShipMessageDeserializeDelete(deserialize);
-  MessageBufferRelease(&self->msg);
 }
 
 void SmePinStateCheckListen(ShipConnection* self) {
@@ -1089,18 +1096,22 @@ void SmePinStateCheckListen(ShipConnection* self) {
   }
 
   ShipMessageDeserializeObject* const deserialize = ShipMessageDeserializeCreate(&self->msg);
+  MessageBufferRelease(&self->msg);
+  if (deserialize == NULL) {
+    ShipConnectionCloseWithError(self, "Error deserializing PIN message");
+    return;
+  }
 
   if (SHIP_MESSAGE_DESERIALIZE_GET_VALUE_TYPE(deserialize) != kSmeConnectionPinState) {
     ShipConnectionCloseWithError(self, "Error deserializing PIN message");
     ShipMessageDeserializeDelete(deserialize);
-    MessageBufferRelease(&self->msg);
     return;
   }
 
   const ConnectionPinState* const sme_pin_state = (ConnectionPinState*)SHIP_MESSAGE_DESERIALIZE_GET_VALUE(deserialize);
 
-  if (sme_pin_state != NULL) {
-    switch (sme_pin_state->pin_state) {
+  if ((sme_pin_state != NULL) && (sme_pin_state->pin_state != NULL)) {
+    switch (*sme_pin_state->pin_state) {
       case kPinStateTypeNone: {
         ShipConnectionSetSmeState(self, kSmePinStateCheckOk);
         break;
@@ -1132,7 +1143,6 @@ void SmePinStateCheckListen(ShipConnection* self) {
   }
 
   ShipMessageDeserializeDelete(deserialize);
-  MessageBufferRelease(&self->msg);
 }
 
 void SmeHandshakeAccessMethodsInit(ShipConnection* self) {
@@ -1154,7 +1164,7 @@ void SmeHandshakeAccessMethodsInit(ShipConnection* self) {
 }
 
 EebusError SmeHandshakeAccessMethodsRequestHandle(ShipConnection* self) {
-  const AccessMethods access_methods_msg = {.id = self->local_ship_id};
+  const AccessMethods access_methods_msg = {.id = self->local_ship_id, .dns_sd_mdns = EEBUS_TAG_RESET, .dns = NULL};
   const EebusError error
       = ShipConnectionSerializeAndSendMessage(self, &access_methods_msg, kSmeConnectionAccessMethods);
 
@@ -1165,9 +1175,7 @@ EebusError SmeHandshakeAccessMethodsRequestHandle(ShipConnection* self) {
   return error;
 }
 
-bool SmeHandshakeAccessMethodsCheckMessageVal(ShipConnection* self, ShipMessageDeserializeObject* deserialize) {
-  const AccessMethods* access_msg_val = (AccessMethods*)SHIP_MESSAGE_DESERIALIZE_GET_VALUE(deserialize);
-
+bool SmeHandshakeAccessMethodsCheckMessageVal(ShipConnection* self, const AccessMethods* access_msg_val) {
   if (access_msg_val == NULL) {
     SHIP_CONNECTION_DEBUG_PRINTF("kSmeAccessMethodsRequest: Error deserializing msg value");
     return false;
@@ -1193,10 +1201,10 @@ bool SmeHandshakeAccessMethodsCheckMessageVal(ShipConnection* self, ShipMessageD
   return true;
 }
 
-EebusError SmeHandshakeAccessMethodsHandle(ShipConnection* self, ShipMessageDeserializeObject* deserialize) {
+EebusError SmeHandshakeAccessMethodsHandle(ShipConnection* self, const AccessMethods* access_methods) {
   EEBUS_TIMER_STOP(self->wait_for_ready_timer);
 
-  if (!SmeHandshakeAccessMethodsCheckMessageVal(self, deserialize)) {
+  if (!SmeHandshakeAccessMethodsCheckMessageVal(self, access_methods)) {
     return kEebusErrorCommunication;
   }
 
@@ -1214,16 +1222,20 @@ void SmeStateApproved(ShipConnection* self) {
 }
 
 EebusError DataExchangeHandleClose(ShipConnection* self, const ConnectionClose* sme_close) {
-  if (sme_close->phase == kConnectionClosePhaseTypeAnnounce) {
+  if (sme_close->phase == NULL) {
+    return kEebusErrorParse;
+  }
+
+  if (*sme_close->phase == kConnectionClosePhaseTypeAnnounce) {
     // SHIP 13.4.7: Connection Termination Confirm
     const ConnectionClose sme_close_confirm = {
-        .phase = kConnectionClosePhaseTypeConfirm,
+        .phase = &(ConnectionClosePhaseType){kConnectionClosePhaseTypeConfirm},
     };
 
     ShipConnectionSerializeAndSendMessage(self, &sme_close_confirm, kSmeClose);
     EebusThreadUsleep(500000);  // Wait 0.5s for the message to be sent
     WEBSOCKET_CLOSE(self->websocket, 4001, "close");
-  } else if (sme_close->phase == kConnectionClosePhaseTypeConfirm) {
+  } else if (*sme_close->phase == kConnectionClosePhaseTypeConfirm) {
     // We got a confirmation so close this connection
     WEBSOCKET_CLOSE(self->websocket, 4001, "close");
   }
@@ -1240,8 +1252,8 @@ EebusError DataExchangeHandleClose(ShipConnection* self, const ConnectionClose* 
   return kEebusErrorOk;
 }
 
-EebusError DataExchangeHandleReceive(ShipConnection* self, const MessageBuffer* buf) {
-  ShipMessageDeserializeObject* const deserialize = ShipMessageDeserializeCreate((MessageBuffer*)buf);
+EebusError DataExchangeHandleReceive(ShipConnection* self, MessageBuffer* buf) {
+  ShipMessageDeserializeObject* const deserialize = ShipMessageDeserializeCreate(buf);
 
   if (deserialize == NULL) {
     return kEebusErrorParse;
@@ -1253,10 +1265,13 @@ EebusError DataExchangeHandleReceive(ShipConnection* self, const MessageBuffer* 
   if (message_type == kData) {
     Data* const data = (Data*)SHIP_MESSAGE_DESERIALIZE_GET_VALUE(deserialize);
 
-    if (data != NULL) {
-      // Pass the payload to the SPINE read handler
-      SHIP_CONNECTION_DEBUG_PRINTF("Recv:    %s\n", (const char*)data->payload.data);
-      DATA_READER_HANDLE_MESSAGE(self->data_reader, &data->payload);
+    if ((data != NULL) && (data->payload != NULL) && (data->payload->datagram_buf.data != NULL)) {
+      SHIP_CONNECTION_DEBUG_PRINTF("Recv:    %s\n", (const char*)data->payload->datagram_buf.data);
+      MessageBuffer payload_buf;
+      MessageBufferInit(&payload_buf, NULL, 0);
+      MessageBufferMove(&data->payload->datagram_buf, &payload_buf);
+      DATA_READER_HANDLE_MESSAGE(self->data_reader, &payload_buf);
+      MessageBufferRelease(&payload_buf);
       ret = kEebusErrorOk;
     } else {
       SHIP_CONNECTION_DEBUG_PRINTF("Error deserializing message value\n");
@@ -1266,9 +1281,10 @@ EebusError DataExchangeHandleReceive(ShipConnection* self, const MessageBuffer* 
   } else if (message_type == kSmeConnectionAccessMethodsRequest) {
     ret = SmeHandshakeAccessMethodsRequestHandle(self);
   } else if (message_type == kSmeConnectionAccessMethods) {
-    ret = SmeHandshakeAccessMethodsHandle(self, deserialize);
+    const AccessMethods* const access_methods = (const AccessMethods*)SHIP_MESSAGE_DESERIALIZE_GET_VALUE(deserialize);
+    ret                                       = SmeHandshakeAccessMethodsHandle(self, access_methods);
   } else if (message_type == kSmeClose) {
-    const ConnectionClose* sme_close = (const ConnectionClose*)SHIP_MESSAGE_DESERIALIZE_GET_VALUE(deserialize);
+    const ConnectionClose* const sme_close = (const ConnectionClose*)SHIP_MESSAGE_DESERIALIZE_GET_VALUE(deserialize);
 
     if (sme_close != NULL) {
       ret = DataExchangeHandleClose(self, sme_close);
@@ -1287,11 +1303,12 @@ EebusError DataExchangeHandleReceive(ShipConnection* self, const MessageBuffer* 
 EebusError DataExchangeHandleSendSpineData(ShipConnection* self, const MessageBuffer* buf) {
   SHIP_CONNECTION_DEBUG_PRINTF("Send:    %s\n", (const char*)buf->data);
   const Data data = {
-      .header = {
+      .header  = &(ShipHeaderType){
           .protocol_id = SHIP_PROTOCOL_ID,
       },
-
-      .payload   = *buf,
+      .payload = &(ShipDataPayload){
+          .datagram_buf = *buf,
+      },
       .extension = NULL,
   };
 
@@ -1315,6 +1332,10 @@ EebusError DataExchangeHandle(ShipConnection* self) {
     const EebusError ret = DataExchangeHandleSendSpineData(self, &queue_msg.msg_buf);
     MessageBufferRelease(&queue_msg.msg_buf);
     return ret;
+  } else if ((queue_msg.type == kShipConnectionQueueMsgTypeTrustGranted)
+             || (queue_msg.type == kShipConnectionQueueMsgTypeTrustDenied)) {
+    // The handshake may have completed after the trust decision was queued.
+    return kEebusErrorOk;
   } else if (queue_msg.type == kShipConnectionQueueMsgTypeCancel) {
     SHIP_CONNECTION_DEBUG_PRINTF("%s(), cancelled\n", __func__);
     return kEebusErrorDeactivate;

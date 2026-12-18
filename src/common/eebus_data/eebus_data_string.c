@@ -25,40 +25,64 @@
 #include "src/common/eebus_assert.h"
 #include "src/common/eebus_data/eebus_data_simple.h"
 #include "src/common/eebus_errors.h"
+#include "src/common/json/json_parse.h"
+#include "src/common/json/json_print.h"
 #include "src/common/string_util.h"
 
 static void* CreateEmpty(const EebusDataCfg* cfg, void* base_addr);
-static EebusError FromJsonObjectItems(const EebusDataCfg* cfg, void* base_addr, const JsonObject* json_obj);
-static EebusError ToJsonObjectItems(const EebusDataCfg* cfg, const void* base_addr, JsonObject** json_obj);
-static bool Compare(
-    const EebusDataCfg* cfg, const void* a_base_addr, const EebusDataCfg* b_cfg, const void* b_base_addr);
-static EebusError ReadElements(const EebusDataCfg* cfg, const void* base_addr, void* dst_base_addr,
-    const EebusDataCfg* elements_cfg, const void* elements_base_addr);
+static bool
+Compare(const EebusDataCfg* cfg, const void* a_base_addr, const EebusDataCfg* b_cfg, const void* b_base_addr);
+static EebusError ReadElements(
+    const EebusDataCfg* cfg,
+    const void* base_addr,
+    void* dst_base_addr,
+    const EebusDataCfg* elements_cfg,
+    const void* elements_base_addr
+);
 static EebusError Write(const EebusDataCfg* cfg, void* base_addr, const void* src_base_addr);
+static EebusError StringParseJsonItem(const EebusDataCfg* cfg, void* base_addr, const char* s, const char** end);
+static size_t StringPrintJsonItem(const EebusDataCfg* cfg, const void* base_addr, char* s, size_t s_size);
 
 const EebusDataInterface eebus_data_string_methods = {
-    .create_empty          = CreateEmpty,
-    .parse                 = EebusDataBaseParse,
-    .print_unformatted     = EebusDataBasePrintUnformatted,
-    .from_json_object_item = FromJsonObjectItems,
-    .from_json_object      = EebusDataBaseFromJsonObject,
-    .to_json_object_item   = ToJsonObjectItems,
-    .to_json_object        = EebusDataBaseToJsonObject,
-    .copy                  = EebusDataBaseCopy,
-    .compare               = Compare,
-    .is_null               = EebusDataSimpleIsNull,
-    .is_empty              = EebusDataSimpleIsEmpty,
-    .has_identifiers       = EebusDataBaseHasIdentifiers,
-    .selectors_match       = EebusDataBaseSelectorsMatch,
-    .identifiers_match     = EebusDataBaseIdentifiersMatch,
-    .read_elements         = ReadElements,
-    .write                 = Write,
-    .write_elements        = EebusDataBaseWriteElements,
-    .write_partial         = EebusDataBaseWritePartial,
-    .delete_elements       = EebusDataSimpleDeleteElements,
-    .delete_partial        = EebusDataBaseDeletePartial,
-    .delete_               = EebusDataSimpleDelete,
+    .create_empty      = CreateEmpty,
+    .parse             = EebusDataBaseParse,
+    .parse_json_item   = StringParseJsonItem,
+    .parse_json        = EebusDataBaseParseJson,
+    .print_unformatted = EebusDataBasePrintUnformatted,
+    .print_json_item   = StringPrintJsonItem,
+    .copy              = EebusDataBaseCopy,
+    .compare           = Compare,
+    .is_null           = EebusDataSimpleIsNull,
+    .is_empty          = EebusDataSimpleIsEmpty,
+    .has_identifiers   = EebusDataBaseHasIdentifiers,
+    .selectors_match   = EebusDataBaseSelectorsMatch,
+    .identifiers_match = EebusDataBaseIdentifiersMatch,
+    .read_elements     = ReadElements,
+    .write             = Write,
+    .write_elements    = EebusDataBaseWriteElements,
+    .write_partial     = EebusDataBaseWritePartial,
+    .delete_elements   = EebusDataSimpleDeleteElements,
+    .delete_partial    = EebusDataBaseDeletePartial,
+    .delete_           = EebusDataSimpleDelete,
 };
+
+EebusError StringParseJsonItem(const EebusDataCfg* cfg, void* base_addr, const char* s, const char** end) {
+  s = JsonParseSkipWhitespace(s);
+
+  char** const ps = (char**)((uint8_t*)base_addr + cfg->offset);
+
+  *ps = JsonParseString(s, end);
+  return (*ps != NULL) ? kEebusErrorOk : kEebusErrorParse;
+}
+
+size_t StringPrintJsonItem(const EebusDataCfg* cfg, const void* base_addr, char* s, size_t s_size) {
+  const char** const ps = (const char**)((const uint8_t*)base_addr + cfg->offset);
+  if (*ps == NULL) {
+    return 0;
+  }
+
+  return JsonPrintString(*ps, s, s_size);
+}
 
 void* CreateEmpty(const EebusDataCfg* cfg, void* base_addr) {
   UNUSED(cfg);
@@ -66,29 +90,6 @@ void* CreateEmpty(const EebusDataCfg* cfg, void* base_addr) {
 
   EEBUS_ASSERT_ALWAYS();
   return NULL;
-}
-
-EebusError FromJsonObjectItems(const EebusDataCfg* cfg, void* base_addr, const JsonObject* json_obj) {
-  if (!JsonIsString(json_obj)) {
-    return kEebusErrorParse;
-  }
-
-  char** const ps = (char**)((uint8_t*)base_addr + cfg->offset);
-
-  *ps = StringCopy(JsonGetString(json_obj));
-
-  return (*ps != NULL) ? kEebusErrorOk : kEebusErrorParse;
-}
-
-EebusError ToJsonObjectItems(const EebusDataCfg* cfg, const void* base_addr, JsonObject** json_obj) {
-  const char** const ps = (const char**)((const uint8_t*)base_addr + cfg->offset);
-  if (*ps == NULL) {
-    *json_obj = NULL;
-    return kEebusErrorOk;
-  }
-
-  *json_obj = JsonCreateString(*ps);
-  return (*json_obj != NULL) ? kEebusErrorOk : kEebusErrorMemoryAllocate;
 }
 
 bool Compare(const EebusDataCfg* a_cfg, const void* a_base_addr, const EebusDataCfg* b_cfg, const void* b_base_addr) {
@@ -106,8 +107,13 @@ bool Compare(const EebusDataCfg* a_cfg, const void* a_base_addr, const EebusData
   return strcmp(*a_buf, *b_buf) == 0;
 }
 
-EebusError ReadElements(const EebusDataCfg* cfg, const void* base_addr, void* dst_base_addr,
-    const EebusDataCfg* elements_cfg, const void* elements_base_addr) {
+EebusError ReadElements(
+    const EebusDataCfg* cfg,
+    const void* base_addr,
+    void* dst_base_addr,
+    const EebusDataCfg* elements_cfg,
+    const void* elements_base_addr
+) {
   if (EEBUS_DATA_IS_NULL(elements_cfg, elements_base_addr)) {
     // Should not be written - ok
     return kEebusErrorOk;

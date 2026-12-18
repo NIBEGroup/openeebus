@@ -31,6 +31,8 @@
 #include "src/common/eebus_date_time/eebus_time.h"
 #include "src/common/eebus_errors.h"
 #include "src/common/eebus_malloc.h"
+#include "src/common/json/json_parse.h"
+#include "src/common/json/json_print.h"
 #include "src/common/string_util.h"
 #include "src/spine/model/common_data_types.h"
 
@@ -102,66 +104,73 @@ const DateTimeParseInterface absolute_or_relative_time_parser = {
     .to_string = ToStringAbsoluteOrRelativeTime,
 };
 
-static EebusError FromJsonObjectItem(const EebusDataCfg* cfg, void* base_addr, const JsonObject* json_item);
-static EebusError ToJsonObjectItem(const EebusDataCfg* cfg, const void* base_addr, JsonObject** json_item);
+static EebusError DateTimeParseJsonItem(const EebusDataCfg* cfg, void* base_addr, const char* s, const char** end);
+static size_t DateTimePrintJsonItem(const EebusDataCfg* cfg, const void* base_addr, char* s, size_t s_size);
 
 const EebusDataInterface eebus_data_absolute_or_relative_time_methods = {
-    .create_empty          = EebusDataBaseCreateEmpty,
-    .parse                 = EebusDataBaseParse,
-    .print_unformatted     = EebusDataBasePrintUnformatted,
-    .from_json_object_item = FromJsonObjectItem,
-    .from_json_object      = EebusDataBaseFromJsonObject,
-    .to_json_object_item   = ToJsonObjectItem,
-    .to_json_object        = EebusDataBaseToJsonObject,
-    .copy                  = EebusDataBaseCopy,
-    .compare               = EebusDataSimpleCompare,
-    .is_null               = EebusDataSimpleIsNull,
-    .is_empty              = EebusDataSimpleIsEmpty,
-    .has_identifiers       = EebusDataBaseHasIdentifiers,
-    .selectors_match       = EebusDataBaseSelectorsMatch,
-    .identifiers_match     = EebusDataBaseIdentifiersMatch,
-    .read_elements         = EebusDataSimpleReadElements,
-    .write                 = EebusDataSimpleWrite,
-    .write_elements        = EebusDataBaseWriteElements,
-    .write_partial         = EebusDataBaseWritePartial,
-    .delete_elements       = EebusDataSimpleDeleteElements,
-    .delete_partial        = EebusDataBaseDeletePartial,
-    .delete_               = EebusDataSimpleDelete,
+    .create_empty      = EebusDataBaseCreateEmpty,
+    .parse             = EebusDataBaseParse,
+    .parse_json_item   = DateTimeParseJsonItem,
+    .parse_json        = EebusDataBaseParseJson,
+    .print_unformatted = EebusDataBasePrintUnformatted,
+    .print_json_item   = DateTimePrintJsonItem,
+    .copy              = EebusDataBaseCopy,
+    .compare           = EebusDataSimpleCompare,
+    .is_null           = EebusDataSimpleIsNull,
+    .is_empty          = EebusDataSimpleIsEmpty,
+    .has_identifiers   = EebusDataBaseHasIdentifiers,
+    .selectors_match   = EebusDataBaseSelectorsMatch,
+    .identifiers_match = EebusDataBaseIdentifiersMatch,
+    .read_elements     = EebusDataSimpleReadElements,
+    .write             = EebusDataSimpleWrite,
+    .write_elements    = EebusDataBaseWriteElements,
+    .write_partial     = EebusDataBaseWritePartial,
+    .delete_elements   = EebusDataSimpleDeleteElements,
+    .delete_partial    = EebusDataBaseDeletePartial,
+    .delete_           = EebusDataSimpleDelete,
 };
 
-EebusError FromJsonObjectItem(const EebusDataCfg* cfg, void* base_addr, const JsonObject* json_obj) {
-  if (!JsonIsString(json_obj)) {
+size_t DateTimePrintJsonItem(const EebusDataCfg* cfg, const void* base_addr, char* s, size_t s_size) {
+  const void** const buf = (const void**)((const uint8_t*)base_addr + cfg->offset);
+  if (*buf == NULL) {
+    return 0;
+  }
+
+  const DateTimeParseInterface* const parser = (const DateTimeParseInterface*)cfg->metadata;
+
+  const char* const str = DATE_TIME_TO_STRING(parser, *buf, cfg->size);
+  if (str == NULL) {
+    return 0;
+  }
+
+  const size_t n = JsonPrintQuotedLiteral(str, s, s_size);
+  StringDelete((char*)str);
+  return n;
+}
+
+EebusError DateTimeParseJsonItem(const EebusDataCfg* cfg, void* base_addr, const char* s, const char** end) {
+  s = JsonParseSkipWhitespace(s);
+
+  char* const str = JsonParseString(s, end);
+  if (str == NULL) {
     return kEebusErrorParse;
   }
 
   void* const buf = EEBUS_DATA_CREATE_EMPTY(cfg, base_addr);
   if (buf == NULL) {
+    EEBUS_FREE(str);
     return kEebusErrorMemoryAllocate;
   }
 
   const DateTimeParseInterface* const parser = (const DateTimeParseInterface*)cfg->metadata;
 
-  const char* s = JsonGetString(json_obj);
-  if (DATE_TIME_PARSE(parser, s, buf, cfg->size) != kEebusErrorOk) {
+  const EebusError ret = DATE_TIME_PARSE(parser, str, buf, cfg->size);
+  EEBUS_FREE(str);
+
+  if (ret != kEebusErrorOk) {
     EEBUS_DATA_DELETE(cfg, base_addr);
     return kEebusErrorParse;
   }
 
   return kEebusErrorOk;
-}
-
-EebusError ToJsonObjectItem(const EebusDataCfg* cfg, const void* base_addr, JsonObject** json_obj) {
-  const void** const buf = (const void**)((const uint8_t*)base_addr + cfg->offset);
-  if (*buf == NULL) {
-    *json_obj = NULL;
-    return kEebusErrorOk;
-  }
-
-  const DateTimeParseInterface* const parser = (const DateTimeParseInterface*)cfg->metadata;
-
-  const char* const s = DATE_TIME_TO_STRING(parser, *buf, cfg->size);
-
-  *json_obj = JsonCreateString(s);
-  StringDelete((char*)s);
-  return (*json_obj != NULL) ? kEebusErrorOk : kEebusErrorMemoryAllocate;
 }

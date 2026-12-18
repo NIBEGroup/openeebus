@@ -22,11 +22,11 @@
 #define SRC_COMMON_EEBUS_MALLOC_H_
 
 #if defined(__freertos__)
-#include <freertos/FreeRTOS.h>
+#include "src/common/freertos/freertos.h"
 
 #define EEBUS_MALLOC(size) pvPortMalloc((size))
 #define EEBUS_FREE(size) vPortFree((size))
-#elif defined (MEMORY_LEAKS_TEST)
+#elif defined(MEMORY_LEAKS_TEST)
 #include <stdlib.h>
 
 #ifdef __cplusplus

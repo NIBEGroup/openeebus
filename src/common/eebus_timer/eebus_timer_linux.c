@@ -203,7 +203,7 @@ void Start(EebusTimerObject* self, uint32_t timeout_ms, bool autoreload) {
     return;
   }
 
-  eebus_timer->thread = EebusThreadCreate(TimerLoop, eebus_timer, 4096);
+  eebus_timer->thread = EebusThreadCreate(TimerLoop, eebus_timer, 4096, "EebusTimer");
   if (eebus_timer->thread == NULL) {
     return;
   }

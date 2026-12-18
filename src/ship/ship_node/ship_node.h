@@ -51,7 +51,7 @@ ShipNodeObject* ShipNodeCreate(
     const char* role,
     const EebusDeviceInfo* device_info,
     const char* service_name,
-    int port,
+    uint16_t port,
     const TlsCertificateObject* tls_certificate,
     ShipNodeReaderObject* ship_node_reader,
     ServiceDetails* local_service_details,

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.15)
 
 set(TEST_NAME events_test)
 
-project(${TESTS_NAME} LANGUAGES C CXX)
+project(${TEST_NAME} LANGUAGES C CXX)
 
 add_executable(${TEST_NAME})
 

@@ -9,6 +9,47 @@ configured remote SKI: HEMS uses the heat pump's SHIP ID for discovery and its
 certificate fingerprint for TLS authentication. The heat pump learns HEMS's
 trust parameters from the authenticated request.
 
+## Status of the lwIP mDNS backend
+
+The SHIP Pairing Service in the lwIP mDNS backend
+(`OPTION_FREERTOS_MDNS_BACKEND=LWIP`) is a **draft**. It has not been covered
+with enough tests to be relied on in a release. The other backends (Bonjour,
+Avahi, FreeRTOS) are not covered by this note.
+
+What is tested:
+
+- Unit tests of the DNS query builders, the response builder, the question
+  matcher, the service container and the pairing logic of `ShipMdns` (browse,
+  replace, withdraw, stop) with a mocked platform part.
+- Integration tests on a board: announcing a request, replacing it, withdrawing
+  it with a goodbye, the browse query, the answer to a query for the request,
+  and that the SHIP service and the address query keep working.
+
+What is not tested yet:
+
+- Receiving a request announced by a real peer, and handing it to the evaluator.
+- A name conflict (the rename is only checked by hand), a DHCP renewal and a
+  link flap.
+- Long runs: only a few connect cycles were run with the browse switched on.
+
+Known limits:
+
+- lwIP does not implement tie-breaking (RFC 6762, section 8.2).
+- The request is not announced by the responder of lwIP: its TXT record of about
+  400 bytes is more than a service of lwIP holds (255 bytes), and that would
+  need a patch of `apps/mdns/mdns.c`. The backend announces it itself, from its
+  browse socket: two announcements one second apart, the answers to queries for
+  the request, and the goodbye. It gives up the probing and the conflict
+  handling of the responder for that record, and the known-answer suppression.
+  Unmodified lwIP works.
+- lwIP does not send goodbye records. The backend sends them for the SHIP
+  service as well, when the service is removed and when the backend stops.
+- A request whose TXT record is longer than 976 bytes, or that has a string
+  longer than 255 bytes, is rejected when it is announced
+  (`kEebusErrorInputSize`).
+- Each announcement and each answer allocates a buffer of 976 bytes for the TXT
+  record and one for the packet on the heap, and frees them after it is sent.
+
 ## What an administrator does
 
 The specification has a person collect three things about the node that is to do

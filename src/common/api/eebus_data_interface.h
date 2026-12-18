@@ -21,11 +21,11 @@
 #ifndef SRC_COMMON_API_EEBUS_DATA_INTERFACE_H_
 #define SRC_COMMON_API_EEBUS_DATA_INTERFACE_H_
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #include "src/common/eebus_errors.h"
-#include "src/common/json.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -58,11 +58,10 @@ typedef struct EebusDataCfg EebusDataCfg;
 struct EebusDataInterface {
   void* (*create_empty)(const EebusDataCfg* cfg, void* base_addr);
   void* (*parse)(const EebusDataCfg* cfg, const char* s);
+  EebusError (*parse_json_item)(const EebusDataCfg* cfg, void* base_addr, const char* s, const char** end);
+  EebusError (*parse_json)(const EebusDataCfg* cfg, void* base_addr, const char* s, bool is_root);
   char* (*print_unformatted)(const EebusDataCfg* cfg, const void* base_addr);
-  EebusError (*from_json_object_item)(const EebusDataCfg* cfg, void* base_addr, const JsonObject* json_item);
-  EebusError (*from_json_object)(const EebusDataCfg* cfg, void* base_addr, const JsonObject* json_obj, bool is_root);
-  EebusError (*to_json_object_item)(const EebusDataCfg* cfg, const void* base_addr, JsonObject** json_item);
-  EebusError (*to_json_object)(const EebusDataCfg* cfg, const void* base_addr, JsonObject* json_obj, bool is_root);
+  size_t (*print_json_item)(const EebusDataCfg* cfg, const void* base_addr, char* s, size_t s_size);
   EebusError (*copy)(const EebusDataCfg* cfg, const void* base_addr, void* dst_base_addr);
   EebusError (*copy_matching)(
       const EebusDataCfg* cfg,
@@ -149,33 +148,27 @@ struct EebusDataCfg {
 #define EEBUS_DATA_PARSE(cfg, s) (EEBUS_DATA_INTERFACE(cfg)->parse(cfg, s))
 
 /**
+ * @brief EEBUS Data Parse Json Item caller definition
+ */
+#define EEBUS_DATA_PARSE_JSON_ITEM(cfg, base_addr, s, end) \
+  (EEBUS_DATA_INTERFACE(cfg)->parse_json_item(cfg, base_addr, s, end))
+
+/**
+ * @brief EEBUS Data Parse Json caller definition
+ */
+#define EEBUS_DATA_PARSE_JSON(cfg, base_addr, s, is_root) \
+  (EEBUS_DATA_INTERFACE(cfg)->parse_json(cfg, base_addr, s, is_root))
+
+/**
  * @brief EEBUS Data Print Unformatted caller definition
  */
 #define EEBUS_DATA_PRINT_UNFORMATTED(cfg, base_addr) (EEBUS_DATA_INTERFACE(cfg)->print_unformatted(cfg, base_addr))
 
 /**
- * @brief EEBUS Data From Json Object Item caller definition
+ * @brief EEBUS Data Print Json Item caller definition
  */
-#define EEBUS_DATA_FROM_JSON_OBJECT_ITEM(cfg, base_addr, json_item) \
-  (EEBUS_DATA_INTERFACE(cfg)->from_json_object_item(cfg, base_addr, json_item))
-
-/**
- * @brief EEBUS Data From Json Object caller definition
- */
-#define EEBUS_DATA_FROM_JSON_OBJECT(cfg, base_addr, json_obj, is_root) \
-  (EEBUS_DATA_INTERFACE(cfg)->from_json_object(cfg, base_addr, json_obj, is_root))
-
-/**
- * @brief EEBUS Data To Json Object Item caller definition
- */
-#define EEBUS_DATA_TO_JSON_OBJECT_ITEM(cfg, base_addr, json_item) \
-  (EEBUS_DATA_INTERFACE(cfg)->to_json_object_item(cfg, base_addr, json_item))
-
-/**
- * @brief EEBUS Data To Json Object caller definition
- */
-#define EEBUS_DATA_TO_JSON_OBJECT(cfg, base_addr, json_obj, is_root) \
-  (EEBUS_DATA_INTERFACE(cfg)->to_json_object(cfg, base_addr, json_obj, is_root))
+#define EEBUS_DATA_PRINT_JSON_ITEM(cfg, base_addr, s, s_size) \
+  (EEBUS_DATA_INTERFACE(cfg)->print_json_item(cfg, base_addr, s, s_size))
 
 /**
  * @brief EEBUS Data Copy caller definition

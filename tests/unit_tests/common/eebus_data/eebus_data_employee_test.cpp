@@ -155,6 +155,84 @@ INSTANTIATE_TEST_SUITE_P(
     )
 );
 
+TEST(DataEmployeeEscapeParseTests, TruncatedUnicodeEscape0HexDigitsFailsTest) {
+  std::unique_ptr<Employee, decltype(&EmployeeDelete)> employee{
+      EmployeeParse(R"({"employee": [{"name": "\u"}]})"),
+      EmployeeDelete
+  };
+  EXPECT_EQ(employee, nullptr);
+}
+
+TEST(DataEmployeeEscapeParseTests, TruncatedUnicodeEscape1HexDigitFailsTest) {
+  std::unique_ptr<Employee, decltype(&EmployeeDelete)> employee{
+      EmployeeParse(R"({"employee": [{"name": "\u0"}]})"),
+      EmployeeDelete
+  };
+  EXPECT_EQ(employee, nullptr);
+}
+
+TEST(DataEmployeeEscapeParseTests, TruncatedUnicodeEscape2HexDigitsFailsTest) {
+  std::unique_ptr<Employee, decltype(&EmployeeDelete)> employee{
+      EmployeeParse(R"({"employee": [{"name": "\u00"}]})"),
+      EmployeeDelete
+  };
+  EXPECT_EQ(employee, nullptr);
+}
+
+TEST(DataEmployeeEscapeParseTests, TruncatedUnicodeEscape3HexDigitsFailsTest) {
+  std::unique_ptr<Employee, decltype(&EmployeeDelete)> employee{
+      EmployeeParse(R"({"employee": [{"name": "\u004"}]})"),
+      EmployeeDelete
+  };
+  EXPECT_EQ(employee, nullptr);
+}
+
+TEST(DataEmployeeEscapeParseTests, ValidUnicodeEscape4HexDigitsSucceedsTest) {
+  // J is the JSON Unicode escape for 'J' (U+004A)
+  std::unique_ptr<Employee, decltype(&EmployeeDelete)> employee{
+      EmployeeParse(R"({"employee": [{"name": "J"}]})"),
+      EmployeeDelete
+  };
+  ASSERT_NE(employee, nullptr);
+  EXPECT_STREQ(employee->name, "J");
+}
+
+TEST(DataEmployeeEscapeParseTests, UnescapedControlCharInNameFailsTest) {
+  // Raw 0x01 inside a JSON string must be rejected by JsonParseString.
+  std::unique_ptr<Employee, decltype(&EmployeeDelete)> employee{
+      EmployeeParse("{\"employee\": [{\"name\": \"ab\x01"
+                    "c\"}]}"),
+      EmployeeDelete
+  };
+  EXPECT_EQ(employee, nullptr);
+}
+
+TEST(DataEmployeeListParseTests, MissingCommaInReportListFailsTest) {
+  // Arrange: report list with no commas between elements — invalid JSON
+  const char* json = R"({"employee": [{"report": [0 8 0]}]})";
+
+  // Act
+  std::unique_ptr<Employee, decltype(&EmployeeDelete)> employee{EmployeeParse(json), EmployeeDelete};
+
+  // Assert: parsing must be rejected
+  EXPECT_EQ(employee, nullptr);
+}
+
+TEST(DataEmployeeListParseTests, SpacesAroundCommaInReportListSucceedsTest) {
+  // Arrange: report list with multiple spaces before and after each comma — valid JSON
+  const char* json = R"({"employee": [{"report": [0  ,  8  ,  0]}]})";
+
+  // Act
+  std::unique_ptr<Employee, decltype(&EmployeeDelete)> employee{EmployeeParse(json), EmployeeDelete};
+
+  // Assert: parsing succeeds and all three elements are present
+  ASSERT_NE(employee, nullptr);
+  ASSERT_EQ(employee->report_size, 3u);
+  EXPECT_EQ(*employee->report[0], 0u);
+  EXPECT_EQ(*employee->report[1], 8u);
+  EXPECT_EQ(*employee->report[2], 0u);
+}
+
 struct DataEmployeeCompareTestInput {
   std::string_view description = ""sv;
   std::string_view msg_a       = ""sv;

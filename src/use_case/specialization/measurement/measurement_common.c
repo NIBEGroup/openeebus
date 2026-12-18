@@ -107,6 +107,10 @@ MeasurementCommonGetMeasurementWithFilter(const MeasurementCommon* self, const M
   const MeasurementDescriptionDataType* const description
       = MeasurementCommonGetMeasurementDescriptionWithFilter(self, filter);
 
+  if ((description == NULL) || (description->measurement_id == NULL)) {
+    return NULL;
+  }
+
   const MeasurementListDataType* const measurements_list
       = HelperGetFeatureData(self->feature_local, self->feature_remote, kFunctionTypeMeasurementListData);
 

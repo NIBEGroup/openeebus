@@ -43,6 +43,7 @@ class ShipConnectionGMockInterface {
   virtual const char* GetRemoteSki(ShipConnectionObject* self)                                          = 0;
   virtual void ApprovePendingHandshake(ShipConnectionObject* self)                                      = 0;
   virtual void AbortPendingHandshake(ShipConnectionObject* self)                                        = 0;
+  virtual const char* GetRemoteShipId(const ShipConnectionObject* self)                                 = 0;
   virtual SmeState GetState(ShipConnectionObject* self, EebusError* err)                                = 0;
 };
 
@@ -58,6 +59,7 @@ class ShipConnectionGMock : public ShipConnectionGMockInterface {
   MOCK_METHOD1(GetRemoteSki, const char*(ShipConnectionObject*));
   MOCK_METHOD1(ApprovePendingHandshake, void(ShipConnectionObject*));
   MOCK_METHOD1(AbortPendingHandshake, void(ShipConnectionObject*));
+  MOCK_METHOD1(GetRemoteShipId, const char*(const ShipConnectionObject*));
   MOCK_METHOD2(GetState, SmeState(ShipConnectionObject*, EebusError*));
 };
 

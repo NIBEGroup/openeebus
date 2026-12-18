@@ -27,6 +27,7 @@
 #include "src/common/eebus_assert.h"
 #include "src/common/eebus_errors.h"
 #include "src/common/eebus_malloc.h"
+#include "src/common/json/json_parse.h"
 
 void* EebusDataBaseCreateEmpty(const EebusDataCfg* cfg, void* base_addr) {
   if (base_addr == NULL) {
@@ -48,15 +49,21 @@ void* EebusDataBaseCreateEmpty(const EebusDataCfg* cfg, void* base_addr) {
 }
 
 void* EebusDataBaseParse(const EebusDataCfg* cfg, const char* s) {
-  const JsonObject* const json_root = JsonParse(s);
-  if (json_root == NULL) {
+  if (s == NULL) {
     return NULL;
   }
 
-  void* buf = NULL;
+  const char* value_start = NULL;
 
-  const EebusError ret = EEBUS_DATA_FROM_JSON_OBJECT(cfg, &buf, json_root, true);
-  JsonDelete((JsonObject*)json_root);
+  const EebusError find_ret = JsonParseFindKey(s, cfg->name, &value_start);
+  if ((find_ret != kEebusErrorOk) || (value_start == NULL)) {
+    return NULL;
+  }
+
+  void* buf       = NULL;
+  const char* end = NULL;
+
+  const EebusError ret = EEBUS_DATA_PARSE_JSON_ITEM(cfg, &buf, value_start, &end);
   if (ret != kEebusErrorOk) {
     EEBUS_DATA_DELETE(cfg, &buf);
     return NULL;
@@ -65,48 +72,66 @@ void* EebusDataBaseParse(const EebusDataCfg* cfg, const char* s) {
   return buf;
 }
 
-char* EebusDataBasePrintUnformatted(const EebusDataCfg* cfg, const void* base_addr) {
-  JsonObject* const json_root = JsonCreateObject();
-  if (json_root == NULL) {
-    return NULL;
-  }
+EebusError EebusDataBaseParseJsonItem(const EebusDataCfg* cfg, void* base_addr, const char* s, const char** end) {
+  UNUSED(cfg);
+  UNUSED(base_addr);
+  UNUSED(s);
+  UNUSED(end);
 
-  char* s = NULL;
-  if (EEBUS_DATA_TO_JSON_OBJECT(cfg, base_addr, json_root, true) == kEebusErrorOk) {
-    s = JsonPrintUnformatted(json_root);
-  }
-
-  JsonDelete(json_root);
-  return s;
+  EEBUS_ASSERT_ALWAYS();
+  return kEebusErrorOther;
 }
 
-EebusError EebusDataBaseFromJsonObject(
-    const EebusDataCfg* cfg, void* base_addr, const JsonObject* json_obj, bool is_root) {
-  const JsonObject* const json_item = JsonGetItem(json_obj, cfg->name, is_root);
-  if (json_item == NULL) {
-    // Ok — no item in message
-    return kEebusErrorOk;
-  }
+EebusError EebusDataBaseParseJson(const EebusDataCfg* cfg, void* base_addr, const char* s, bool is_root) {
+  UNUSED(is_root);
 
-  return EEBUS_DATA_FROM_JSON_OBJECT_ITEM(cfg, base_addr, json_item);
-}
-
-EebusError EebusDataBaseToJsonObject(
-    const EebusDataCfg* cfg, const void* base_addr, JsonObject* json_obj, bool is_root) {
-  JsonObject* json_item = NULL;
-  const EebusError ret  = EEBUS_DATA_TO_JSON_OBJECT_ITEM(cfg, base_addr, &json_item);
+  const char* value_start = NULL;
+  const EebusError ret    = JsonParseFindKey(s, cfg->name, &value_start);
   if (ret != kEebusErrorOk) {
     return ret;
   }
 
-  if (json_item != NULL) {
-    if (!JsonAddItem(json_obj, cfg->name, json_item, is_root)) {
-      JsonDelete(json_item);
-      return kEebusErrorMemoryAllocate;
-    }
+  if (value_start == NULL) {
+    return kEebusErrorOk;  // Field is absent — not an error
   }
 
-  return kEebusErrorOk;
+  const char* end = NULL;
+  return EEBUS_DATA_PARSE_JSON_ITEM(cfg, base_addr, value_start, &end);
+}
+
+char* EebusDataBasePrintUnformatted(const EebusDataCfg* cfg, const void* base_addr) {
+  const size_t value_len = EEBUS_DATA_PRINT_JSON_ITEM(cfg, base_addr, NULL, 0);
+  if (value_len == 0) {
+    char* const s = EEBUS_MALLOC(3);
+    if (s) {
+      s[0] = '{';
+      s[1] = '}';
+      s[2] = '\0';
+    }
+
+    return s;
+  }
+
+  const size_t name_len = strlen(cfg->name);
+
+  // '{', '"', name, '"', ':', value, '}', '\0'
+  const size_t total = 1 + 1 + name_len + 1 + 1 + value_len + 1 + 1;
+  char* const buf    = EEBUS_MALLOC(total);
+  if (buf == NULL) {
+    return NULL;
+  }
+
+  size_t pos = 0;
+  buf[pos++] = '{';
+  buf[pos++] = '"';
+  memcpy(buf + pos, cfg->name, name_len);
+  pos += name_len;
+  buf[pos++] = '"';
+  buf[pos++] = ':';
+  pos += EEBUS_DATA_PRINT_JSON_ITEM(cfg, base_addr, buf + pos, total - pos);
+  buf[pos++] = '}';
+  buf[pos]   = '\0';
+  return buf;
 }
 
 EebusError EebusDataBaseCopy(const EebusDataCfg* cfg, const void* base_addr, void* dst_base_addr) {

@@ -32,8 +32,17 @@ static void OnRemoteServicesUpdate(ShipNodeReaderObject* self, const Vector* ent
 static void OnShipIdUpdate(ShipNodeReaderObject* self, const char* ski, const char* ship_id);
 static void OnShipStateUpdate(ShipNodeReaderObject* self, const char* ski, SmeState state);
 static bool IsWaitingForTrustAllowed(ShipNodeReaderObject* self, const char* ski);
+static void OnShipPairingAccepted(
+    ShipNodeReaderObject* self,
+    const char* trust_ship_id,
+    const char* trust_fingerprint,
+    const char* trust_curve
+);
+static void OnShipPairingEnabled(ShipNodeReaderObject* self, bool enabled);
 static void Start(EebusServiceObject* self);
 static void Stop(EebusServiceObject* self);
+static void OnPeerConnected(ShipNodeReaderObject* self, const ShipPeerIdentity* peer);
+
 static const ServiceDetails* GetLocalService(const EebusServiceObject* self);
 static DeviceLocalObject* GetLocalDevice(const EebusServiceObject* self);
 static const ConnectionState* GetConnectionStateWithSki(const EebusServiceObject* self, const char* ski);
@@ -45,7 +54,20 @@ static void ApprovePendingHandshakeWithSki(EebusServiceObject* self, const char*
 static uint32_t GetPendingWaitingMsWithSki(EebusServiceObject* self, const char* ski);
 static void SetPairingPossible(EebusServiceObject* self, bool is_pairing_possible);
 static const char* GetLocalSki(EebusServiceObject* self);
-static const char* GetQrCodeString(EebusServiceObject* self);
+
+static bool GetShipPairingRingBuffer(EebusServiceObject* self, ShipPairingRingBuffer* ring_buffer);
+static bool SetShipPairingRingBuffer(EebusServiceObject* self, const ShipPairingRingBuffer* ring_buffer);
+static bool SetShipPairingSecret(EebusServiceObject* self, const uint8_t* secret, size_t secret_size);
+static bool IsShipPairingEnabled(EebusServiceObject* self);
+static bool ActivateShipPairingAddCu(EebusServiceObject* self);
+static void RegisterRemoteFingerprint(EebusServiceObject* self, const char* fingerprint);
+static EebusError
+RegisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint);
+
+static bool GetShipPairingStatus(EebusServiceObject* self, EebusServiceShipPairingStatus* status);
+static EebusError AnnounceShipPairingRequest(EebusServiceObject* self, const ShipPairingEntry* entry);
+
+static EebusError RestoreShipPairingPeer(EebusServiceObject* self, const char* ship_id, const char* fingerprint);
 
 static const EebusServiceInterface eebus_service_methods = {
     .ship_node_reader_interface = {
@@ -57,22 +79,35 @@ static const EebusServiceInterface eebus_service_methods = {
         .on_ship_id_update            = OnShipIdUpdate,
         .on_ship_state_update         = OnShipStateUpdate,
         .is_waiting_for_trust_allowed = IsWaitingForTrustAllowed,
+        .on_ship_pairing_accepted     = OnShipPairingAccepted,
+        .on_ship_pairing_enabled      = OnShipPairingEnabled,
+        .on_peer_connected            = OnPeerConnected,
     },
 
-    .start                               = Start,
-    .stop                                = Stop,
-    .get_local_service                   = GetLocalService,
-    .get_local_device                    = GetLocalDevice,
-    .get_connection_state_with_ski       = GetConnectionStateWithSki,
-    .get_remote_service_details_with_ski = GetRemoteServiceDetailsWithSki,
-    .register_remote_ski                 = RegisterRemoteSki,
-    .unregister_remote_ski               = UnregisterRemoteSki,
-    .cancel_pairing_with_ski             = CancelPairingWithSki,
-    .approve_pending_handshake_with_ski  = ApprovePendingHandshakeWithSki,
-    .get_pending_waiting_ms_with_ski     = GetPendingWaitingMsWithSki,
-    .set_pairing_possible                = SetPairingPossible,
-    .get_local_ski                       = GetLocalSki,
-    .get_qr_code_string                  = GetQrCodeString,
+    .start                                    = Start,
+    .stop                                     = Stop,
+    .get_local_service                        = GetLocalService,
+    .get_local_device                         = GetLocalDevice,
+    .get_connection_state_with_ski            = GetConnectionStateWithSki,
+    .get_remote_service_details_with_ski      = GetRemoteServiceDetailsWithSki,
+    .register_remote_ski                      = RegisterRemoteSki,
+    .unregister_remote_ski                    = UnregisterRemoteSki,
+    .cancel_pairing_with_ski                  = CancelPairingWithSki,
+    .approve_pending_handshake_with_ski       = ApprovePendingHandshakeWithSki,
+    .get_pending_waiting_ms_with_ski          = GetPendingWaitingMsWithSki,
+    .set_pairing_possible                     = SetPairingPossible,
+    .get_local_ski                            = GetLocalSki,
+    .get_ship_pairing_ring_buffer             = GetShipPairingRingBuffer,
+    .set_ship_pairing_ring_buffer             = SetShipPairingRingBuffer,
+    .set_ship_pairing_secret                  = SetShipPairingSecret,
+    .is_ship_pairing_enabled                  = IsShipPairingEnabled,
+    .activate_ship_pairing_add_cu             = ActivateShipPairingAddCu,
+    .register_remote_fingerprint              = RegisterRemoteFingerprint,
+    .register_remote_fingerprint_with_ship_id = RegisterRemoteFingerprintWithShipId,
+    .restore_ship_pairing_peer = RestoreShipPairingPeer,
+    .get_ship_pairing_status = GetShipPairingStatus,
+    .announce_ship_pairing_request = AnnounceShipPairingRequest,
+
 };
 
 static EebusError EebusServiceMockConstruct(EebusServiceMock* self);
@@ -144,6 +179,19 @@ bool IsWaitingForTrustAllowed(ShipNodeReaderObject* self, const char* ski) {
   return mock->gmock->IsWaitingForTrustAllowed(self, ski);
 }
 
+static void OnShipPairingAccepted(
+    ShipNodeReaderObject* self,
+    const char* trust_ship_id,
+    const char* trust_fingerprint,
+    const char* trust_curve
+) {
+  EEBUS_SERVICE_MOCK(self)->gmock->OnShipPairingAccepted(self, trust_ship_id, trust_fingerprint, trust_curve);
+}
+
+static void OnShipPairingEnabled(ShipNodeReaderObject* self, bool enabled) {
+  EEBUS_SERVICE_MOCK(self)->gmock->OnShipPairingEnabled(self, enabled);
+}
+
 void Start(EebusServiceObject* self) {
   EebusServiceMock* const mock = EEBUS_SERVICE_MOCK(self);
   mock->gmock->Start(self);
@@ -209,7 +257,46 @@ const char* GetLocalSki(EebusServiceObject* self) {
   return mock->gmock->GetLocalSki(self);
 }
 
-const char* GetQrCodeString(EebusServiceObject* self) {
-  EebusServiceMock* const mock = EEBUS_SERVICE_MOCK(self);
-  return mock->gmock->GetQrCodeString(self);
+bool GetShipPairingRingBuffer(EebusServiceObject* self, ShipPairingRingBuffer* ring_buffer) {
+  return EEBUS_SERVICE_MOCK(self)->gmock->GetShipPairingRingBuffer(self, ring_buffer);
+}
+
+bool SetShipPairingRingBuffer(EebusServiceObject* self, const ShipPairingRingBuffer* ring_buffer) {
+  return EEBUS_SERVICE_MOCK(self)->gmock->SetShipPairingRingBuffer(self, ring_buffer);
+}
+
+bool SetShipPairingSecret(EebusServiceObject* self, const uint8_t* secret, size_t secret_size) {
+  return EEBUS_SERVICE_MOCK(self)->gmock->SetShipPairingSecret(self, secret, secret_size);
+}
+
+bool IsShipPairingEnabled(EebusServiceObject* self) {
+  return EEBUS_SERVICE_MOCK(self)->gmock->IsShipPairingEnabled(self);
+}
+
+bool ActivateShipPairingAddCu(EebusServiceObject* self) {
+  return EEBUS_SERVICE_MOCK(self)->gmock->ActivateShipPairingAddCu(self);
+}
+
+void RegisterRemoteFingerprint(EebusServiceObject* self, const char* fingerprint) {
+  EEBUS_SERVICE_MOCK(self)->gmock->RegisterRemoteFingerprint(self, fingerprint);
+}
+
+EebusError RegisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint) {
+  return EEBUS_SERVICE_MOCK(self)->gmock->RegisterRemoteFingerprintWithShipId(self, ship_id, fingerprint);
+}
+
+bool GetShipPairingStatus(EebusServiceObject* self, EebusServiceShipPairingStatus* status) {
+  return EEBUS_SERVICE_MOCK(self)->gmock->GetShipPairingStatus(self, status);
+}
+
+EebusError AnnounceShipPairingRequest(EebusServiceObject* self, const ShipPairingEntry* entry) {
+  return EEBUS_SERVICE_MOCK(self)->gmock->AnnounceShipPairingRequest(self, entry);
+}
+
+EebusError RestoreShipPairingPeer(EebusServiceObject* self, const char* ship_id, const char* fingerprint) {
+  return EEBUS_SERVICE_MOCK(self)->gmock->RestoreShipPairingPeer(self, ship_id, fingerprint);
+}
+
+static void OnPeerConnected(ShipNodeReaderObject* self, const ShipPeerIdentity* peer) {
+  EEBUS_SERVICE_MOCK(self)->gmock->OnPeerConnected(self, peer);
 }

@@ -52,6 +52,7 @@ extern "C" {
 #include "src/ship/ship_node/ship_node_internal.h"
 #include "src/ship/ship_pairing/ship_pairing.h"
 #include "src/ship/websocket/http_server.h"
+#include "src/ship/websocket/websocket.h"
 #include "src/ship/websocket/websocket_client_creator.h"
 }
 
@@ -74,12 +75,12 @@ static MdnsMock* mdns_mock              = nullptr;
 static HttpServerMock* http_server_mock = nullptr;
 
 ShipMdnsObject*
-ShipMdnsCreate(const char*, const EebusDeviceInfo*, const char*, int, OnMdnsEntriesFoundCallback, void*) {
+ShipMdnsCreate(const char*, const EebusDeviceInfo*, const char*, uint16_t, OnMdnsEntriesFoundCallback, void*) {
   mdns_mock = MdnsMockCreate();
   return SHIP_MDNS_OBJECT(mdns_mock);
 }
 
-HttpServerObject* HttpServerCreate(int, const TlsCertificateObject*, WebsocketServerCallbackType, void*) {
+HttpServerObject* HttpServerCreate(uint16_t, const TlsCertificateObject*, WebsocketServerCallbackType, void*) {
   http_server_mock = HttpServerMockCreate();
   return HTTP_SERVER_OBJECT(http_server_mock);
 }
@@ -88,9 +89,6 @@ HttpServerObject* HttpServerCreate(int, const TlsCertificateObject*, WebsocketSe
 // unregistering a peer.
 ShipPairingObject* ShipPairingCreate(const char*, const TlsCertificateObject*) {
   return nullptr;
-}
-
-void ShipPairingSetMessageExchangeAvailableCallback(ShipPairingObject*, ShipPairingMessageExchangeAvailableCallback, void*) {
 }
 
 EebusError
@@ -104,6 +102,10 @@ WebsocketClientCreatorCreateWithFingerprint(const char*, const TlsCertificateObj
 }
 
 ShipConnectionObject* ShipConnectionCreate(InfoProviderObject*, ShipRole, const char*, const char*, const char*) {
+  return nullptr;
+}
+
+const WebsocketPeerIdentity* WebsocketGetStoredPeerIdentity(const WebsocketObject*) {
   return nullptr;
 }
 

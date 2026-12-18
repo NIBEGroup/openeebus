@@ -19,7 +19,6 @@
 
 #include "data_exchange_msg.inc"
 #include "mocks/ship/api/data_reader_mock.h"
-#include "src/common/json.h"
 #include "src/common/string_util.h"
 #include "tests/unit_tests/json.h"
 #include "tests/unit_tests/ship/ship_connection/ship_connection/ship_connection_test_suite.h"

@@ -31,9 +31,10 @@
 class HttpServerGMockInterface {
  public:
   virtual ~HttpServerGMockInterface() {};
-  virtual void Destruct(HttpServerObject* self)    = 0;
-  virtual EebusError Start(HttpServerObject* self) = 0;
-  virtual void Stop(HttpServerObject* self)        = 0;
+  virtual void Destruct(HttpServerObject* self)                                                              = 0;
+  virtual EebusError Start(HttpServerObject* self)                                                           = 0;
+  virtual void Stop(HttpServerObject* self)                                                                  = 0;
+  virtual bool GetPeerFingerprint(const HttpServerObject* self, const char* ski, char* buf, size_t buf_size) = 0;
 };
 
 class HttpServerGMock : public HttpServerGMockInterface {
@@ -42,6 +43,7 @@ class HttpServerGMock : public HttpServerGMockInterface {
   MOCK_METHOD1(Destruct, void(HttpServerObject*));
   MOCK_METHOD1(Start, EebusError(HttpServerObject*));
   MOCK_METHOD1(Stop, void(HttpServerObject*));
+  MOCK_METHOD4(GetPeerFingerprint, bool(const HttpServerObject*, const char*, char*, size_t));
 };
 
 typedef struct HttpServerMock {

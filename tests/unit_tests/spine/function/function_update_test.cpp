@@ -18,7 +18,6 @@
 
 #include <memory>
 
-#include "src/common/json.h"
 #include "src/spine/function/function.h"
 #include "tests/unit_tests/json.h"
 #include "tests/unit_tests/spine/function/filter_test_data.h"

@@ -97,6 +97,10 @@ void UseCaseTestFixture::HandleTick() {
 }
 
 void UseCaseTestFixture::HandleMessage(const char* msg_string) {
+  EXPECT_EQ(HandleMessageResult(msg_string), kEebusErrorOk);
+}
+
+EebusError UseCaseTestFixture::HandleMessageResult(const char* msg_string) {
   MessageBuffer msg_buf;
 
   const char* const s = JsonUnformat(msg_string);
@@ -112,5 +116,5 @@ void UseCaseTestFixture::HandleMessage(const char* msg_string) {
 
   DATA_READER_HANDLE_MESSAGE(data_reader_, &msg_buf);
   MessageBufferRelease(&msg_buf);
-  EXPECT_EQ(HandleQueueMessage(device_local_.get()), kEebusErrorOk);
+  return HandleQueueMessage(device_local_.get());
 }

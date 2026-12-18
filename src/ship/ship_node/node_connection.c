@@ -42,11 +42,6 @@ static EebusError ServerConnect(NodeConnectionObject* self, WebsocketCreatorObje
 static bool IsOutboundInFlight(const NodeConnectionObject* self);
 static bool IsOutboundEstablished(const NodeConnectionObject* self);
 static bool ShouldYield(NodeConnectionObject* self);
-static ShipConnectionObject* SupersedeClient(NodeConnectionObject* self);
-static void RestoreSuperseded(NodeConnectionObject* self);
-static bool IsSuperseded(const NodeConnectionObject* self, const ShipConnectionObject* sc);
-static void ReleaseSuperseded(NodeConnectionObject* self, const ShipConnectionObject* sc);
-static ShipConnectionObject* TakeSuperseded(NodeConnectionObject* self);
 static ShipConnectionObject* DetachConnection(NodeConnectionObject* self, bool* was_established);
 static void ClearAttempt(NodeConnectionObject* self);
 static void OnInboundHandshake(NodeConnectionObject* self, bool started);
@@ -68,11 +63,6 @@ static const NodeConnectionInterface node_connection_methods = {
     .is_outbound_in_flight   = IsOutboundInFlight,
     .is_outbound_established = IsOutboundEstablished,
     .should_yield            = ShouldYield,
-    .supersede_client        = SupersedeClient,
-    .restore_superseded      = RestoreSuperseded,
-    .is_superseded           = IsSuperseded,
-    .release_superseded      = ReleaseSuperseded,
-    .take_superseded         = TakeSuperseded,
     .detach_connection       = DetachConnection,
     .clear_attempt           = ClearAttempt,
     .on_inbound_handshake    = OnInboundHandshake,
@@ -98,7 +88,6 @@ NodeConnectionConstruct(NodeConnection* nc, const char* ski, struct ShipNode* ow
   nc->handshake_complete   = false;
   nc->yield_cnt            = 0;
   nc->inbound_hs_cnt       = 0;
-  nc->superseded           = NULL;
   nc->is_trusted           = false;
   nc->provisional          = false;
   nc->trusted_by_pairing   = false;
@@ -167,7 +156,7 @@ bool IsAttemptRunning(const NodeConnectionObject* self) {
 }
 
 bool OwnsConnection(const NodeConnectionObject* self, const ShipConnectionObject* sc) {
-  return (NODE_CONNECTION(self)->connection == sc) || IsSuperseded(self, sc);
+  return NODE_CONNECTION(self)->connection == sc;
 }
 
 ShipConnectionObject* ReleaseShipConnection(NodeConnectionObject* self) {
@@ -289,6 +278,7 @@ EebusError ServerConnect(NodeConnectionObject* self, WebsocketCreatorObject* wsc
 
   nc->is_attempt_running = true;
   nc->is_outbound        = false;
+  nc->handshake_complete = false;
   nc->yield_cnt          = 0;
   return kEebusErrorOk;
 }
@@ -319,47 +309,6 @@ bool ShouldYield(NodeConnectionObject* self) {
   return false;
 }
 
-ShipConnectionObject* SupersedeClient(NodeConnectionObject* self) {
-  NodeConnection* const nc = NODE_CONNECTION(self);
-
-  if (!IsOutboundInFlight(self) || (nc->connection == NULL) || (nc->superseded != NULL)) {
-    return NULL;
-  }
-
-  ShipConnectionObject* const old_client = nc->connection;
-
-  // The outbound connection is being replaced: it no longer counts as a client,
-  // but the attempt stays marked as running so that no competing outbound
-  // attempt can start while the replacing server connection is set up.
-  nc->superseded  = old_client;
-  nc->connection  = NULL;
-  nc->is_outbound = false;
-  return old_client;
-}
-
-void RestoreSuperseded(NodeConnectionObject* self) {
-  NodeConnection* const nc = NODE_CONNECTION(self);
-
-  if (nc->superseded != NULL) {
-    nc->connection  = nc->superseded;
-    nc->superseded  = NULL;
-    nc->is_outbound = true;
-  }
-}
-
-bool IsSuperseded(const NodeConnectionObject* self, const ShipConnectionObject* sc) {
-  const NodeConnection* const nc = NODE_CONNECTION(self);
-  return (sc != NULL) && (nc->superseded == sc);
-}
-
-void ReleaseSuperseded(NodeConnectionObject* self, const ShipConnectionObject* sc) {
-  NodeConnection* const nc = NODE_CONNECTION(self);
-
-  if ((sc != NULL) && (nc->superseded == sc)) {
-    nc->superseded = NULL;
-  }
-}
-
 ShipConnectionObject* DetachConnection(NodeConnectionObject* self, bool* was_established) {
   NodeConnection* const nc = NODE_CONNECTION(self);
 
@@ -382,13 +331,6 @@ void ClearAttempt(NodeConnectionObject* self) {
   nc->is_attempt_running = false;
   nc->is_outbound        = false;
   nc->handshake_complete = false;
-}
-
-ShipConnectionObject* TakeSuperseded(NodeConnectionObject* self) {
-  NodeConnection* const nc       = NODE_CONNECTION(self);
-  ShipConnectionObject* const sc = nc->superseded;
-  nc->superseded                 = NULL;
-  return sc;
 }
 
 void OnInboundHandshake(NodeConnectionObject* self, bool started) {

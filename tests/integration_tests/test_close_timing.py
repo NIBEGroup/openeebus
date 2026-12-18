@@ -30,8 +30,8 @@ DEFAULT_ITER     = 50
 CONNECT_TIMEOUT  = 60.0
 CLOSE_TIMEOUT    = 60.0
 
-# DebugPrintf timestamp: [YYYY/MM/DD HH:MM:SS:TTTT] where TTTT = tv_usec/100
-_TS_RE = re.compile(r'\[(\d{4}/\d{2}/\d{2}) (\d{2}):(\d{2}):(\d{2}):(\d{4})\]')
+# DebugPrintf timestamp: HH:MM:SS.TTTT at the start of a line, where TTTT = tv_usec/100
+_TS_RE = re.compile(r'^(\d{2}):(\d{2}):(\d{2})\.(\d{4}) ')
 
 
 
@@ -43,12 +43,12 @@ def _close_duration_ms(log_path: str):
     begin = end = None
     with open(log_path) as f:
         for line in f:
-            match = _TS_RE.search(line)
+            match = _TS_RE.match(line)
             if not match:
                 continue
             ts = _ts_to_tenth_ms(
-                int(match.group(2)), int(match.group(3)),
-                int(match.group(4)), int(match.group(5)),
+                int(match.group(1)), int(match.group(2)),
+                int(match.group(3)), int(match.group(4)),
             )
             if "EebusService::Stop(): begin" in line:
                 begin = ts
@@ -86,7 +86,7 @@ def _print_summary(hp_times, hems_times, statuses):
                   f"min={s['min']:<6}  avg={s['avg']:<6}  max={s['max']} ms")
         else:
             print(f"  {label:<14}  no numeric data "
-                  "(build with EEBUS_SERVICE_DEBUG=1 to enable timestamps)")
+                  "(no EebusService::Stop()/Destruct() timestamps found in the logs)")
     print(f"{'='*72}")
 
 
@@ -174,6 +174,6 @@ def test_close_timing(request, test_identities):
     assert force_kills == 0, f"{force_kills} iteration(s) required force-kill"
     assert conn_timeouts == 0, f"{conn_timeouts} iteration(s) timed out on connection"
     assert all(value is not None for value in hp_times), \
-        "heat_pump: missing close timestamps; build with EEBUS_SERVICE_DEBUG=1"
+        "heat_pump: no close timestamps found in the log (expected HH:MM:SS.TTTT before the EebusService::Stop()/Destruct() lines)"
     assert all(value is not None for value in hems_times), \
-        "hems: missing close timestamps; build with EEBUS_SERVICE_DEBUG=1"
+        "hems: no close timestamps found in the log (expected HH:MM:SS.TTTT before the EebusService::Stop()/Destruct() lines)"

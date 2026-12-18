@@ -21,6 +21,7 @@
 #ifndef TESTS_UNIT_TESTS_SPINE_FUNCTION_FUNCTION_DATA_TEST_DATA_H_
 #define TESTS_UNIT_TESTS_SPINE_FUNCTION_FUNCTION_DATA_TEST_DATA_H_
 
+#include "tests/unit_tests/json.h"
 #include "tests/unit_tests/spine/function_data.h"
 
 std::unique_ptr<FunctionData, decltype(&FunctionDataDelete)>

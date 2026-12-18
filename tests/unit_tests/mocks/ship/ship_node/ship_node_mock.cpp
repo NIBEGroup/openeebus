@@ -39,6 +39,7 @@ static void CancelPairingWithSki(ShipNodeObject* self, const char* ski);
 static void ApprovePendingHandshakeWithSki(ShipNodeObject* self, const char* ski);
 static uint32_t GetPendingWaitingMsWithSki(ShipNodeObject* self, const char* ski);
 static void RegisterRemoteFingerprint(ShipNodeObject* self, const char* fingerprint);
+static EebusError RestoreShipPairingPeer(ShipNodeObject* self, const char* ship_id, const char* fingerprint);
 static ShipPairingObject* GetShipPairing(ShipNodeObject* self);
 static EebusError AnnounceShipPairingRequest(ShipNodeObject* self, const ShipPairingEntry* entry);
 static EebusError
@@ -57,18 +58,19 @@ static const ShipNodeInterface ship_node_methods = {
         .setup_remote_device              = SetupRemoteDevice,
     },
 
-    .start                              = Start,
-    .stop                               = Stop,
-    .register_remote_ski                = RegisterRemoteSki,
-    .unregister_remote_ski              = UnregisterRemoteSki,
-    .cancel_pairing_with_ski            = CancelPairingWithSki,
-    .approve_pending_handshake_with_ski = ApprovePendingHandshakeWithSki,
-    .get_pending_waiting_ms_with_ski    = GetPendingWaitingMsWithSki,
-    .register_remote_fingerprint        = RegisterRemoteFingerprint,
-    .get_ship_pairing                   = GetShipPairing,
-    .announce_ship_pairing_request      = AnnounceShipPairingRequest,
-    .register_remote_fingerprint_with_ship_id = RegisterRemoteFingerprintWithShipId,
+    .start                                      = Start,
+    .stop                                       = Stop,
+    .register_remote_ski                        = RegisterRemoteSki,
+    .unregister_remote_ski                      = UnregisterRemoteSki,
+    .cancel_pairing_with_ski                    = CancelPairingWithSki,
+    .approve_pending_handshake_with_ski         = ApprovePendingHandshakeWithSki,
+    .get_pending_waiting_ms_with_ski            = GetPendingWaitingMsWithSki,
+    .register_remote_fingerprint                = RegisterRemoteFingerprint,
+    .get_ship_pairing                           = GetShipPairing,
+    .announce_ship_pairing_request              = AnnounceShipPairingRequest,
+    .register_remote_fingerprint_with_ship_id   = RegisterRemoteFingerprintWithShipId,
     .unregister_remote_fingerprint_with_ship_id = UnregisterRemoteFingerprintWithShipId,
+    .restore_ship_pairing_peer                       = RestoreShipPairingPeer,
 };
 
 static EebusError ShipNodeMockConstruct(ShipNodeMock* self);
@@ -193,4 +195,8 @@ EebusError RegisterRemoteFingerprintWithShipId(ShipNodeObject* self, const char*
 EebusError UnregisterRemoteFingerprintWithShipId(ShipNodeObject* self, const char* ship_id, const char* fingerprint) {
   ShipNodeMock* const mock = SHIP_NODE_MOCK(self);
   return mock->gmock->UnregisterRemoteFingerprintWithShipId(self, ship_id, fingerprint);
+}
+
+static EebusError RestoreShipPairingPeer(ShipNodeObject* self, const char* ship_id, const char* fingerprint) {
+  return SHIP_NODE_MOCK(self)->gmock->RestoreShipPairingPeer(self, ship_id, fingerprint);
 }

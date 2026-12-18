@@ -21,14 +21,9 @@ This document explains how to build and run OpenEEBUS by NIBE on a Windows syste
    vcpkg install openssl:x64-windows
    ```
 
-1. Install libwebsockets
+1. Install libwebsockets, unless you build with the [native WebSocket backend](native_websocket.md)
    ```pwsh
    vcpkg install libwebsockets:x64-windows 
-   ```
-
-1. Install cjson
-   ```pwsh
-   vcpkg install cjson:x64-windows 
    ```
 
 1. Install Google Test

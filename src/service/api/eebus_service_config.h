@@ -102,7 +102,7 @@ struct EebusServiceConfig {
   /**
    * The port address of the websocket server, required
    */
-  int32_t port;
+  uint16_t port;
 
   /**
    * Whether remote devices should be automatically accepted
@@ -146,7 +146,7 @@ EebusServiceConfig* EebusServiceConfigCreate(
     const char* device_model,
     const char* serial_number,
     const char* device_type,
-    int32_t port
+    uint16_t port
 );
 
 /**
@@ -225,7 +225,7 @@ static inline const char* EebusServiceConfigGetMdnsServiceName(const EebusServic
   return (!StringIsEmpty(cfg->alternate_mdns_service_name)) ? cfg->alternate_mdns_service_name : cfg->generated_id;
 }
 
-static inline int32_t EebusServiceConfigGetPort(const EebusServiceConfig* cfg) {
+static inline uint16_t EebusServiceConfigGetPort(const EebusServiceConfig* cfg) {
   return cfg->port;
 }
 

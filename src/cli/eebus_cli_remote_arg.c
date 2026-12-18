@@ -15,6 +15,7 @@
  */
 #include "src/cli/eebus_cli_remote_arg.h"
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -34,7 +35,7 @@ void CliFormatEntityAddress(const EntityAddressType* addr, char* buf, size_t buf
 
   for (size_t i = 0; i < addr->entity_size && pos < buf_size - 1; ++i) {
     if (addr->entity[i] != NULL) {
-      n = snprintf(buf + pos, buf_size - pos, "/%u", *addr->entity[i]);
+      n = snprintf(buf + pos, buf_size - pos, "/%" PRIu32, *addr->entity[i]);
       if (n > 0) {
         pos += (size_t)n < (buf_size - pos) ? (size_t)n : (buf_size - pos - 1);
       }

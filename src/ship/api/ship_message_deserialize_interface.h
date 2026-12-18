@@ -22,7 +22,7 @@
 #define SRC_SHIP_API_SHIP_MESSAGE_DESERIALIZE_INTERFACE_H_
 
 #include "src/common/message_buffer.h"
-#include "src/ship/model/model.h"
+#include "src/ship/model/ship_message.h"
 
 #ifdef __cplusplus
 extern "C" {

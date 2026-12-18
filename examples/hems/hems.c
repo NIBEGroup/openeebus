@@ -85,6 +85,14 @@ static void OnRemoteServicesUpdate(ServiceReaderObject* self, EebusServiceObject
 static void OnShipIdUpdate(ServiceReaderObject* self, const char* ski, const char* shipd_id);
 static void OnShipStateUpdate(ServiceReaderObject* self, const char* ski, SmeState state);
 static bool IsWaitingForTrustAllowed(const ServiceReaderObject* self, const char* ski);
+static void OnShipPairingAccepted(
+    ServiceReaderObject* self,
+    const char* trust_ship_id,
+    const char* trust_fingerprint,
+    const char* trust_curve
+);
+static void OnShipPairingEnabled(ServiceReaderObject* self, bool enabled);
+static void OnPeerConnected(ServiceReaderObject* self, const ShipPeerIdentity* peer);
 
 static const ServiceReaderInterface hpsrv_methods = {
     .destruct                     = Destruct,
@@ -94,6 +102,9 @@ static const ServiceReaderInterface hpsrv_methods = {
     .on_ship_id_update            = OnShipIdUpdate,
     .on_ship_state_update         = OnShipStateUpdate,
     .is_waiting_for_trust_allowed = IsWaitingForTrustAllowed,
+    .on_ship_pairing_accepted     = OnShipPairingAccepted,
+    .on_ship_pairing_enabled      = OnShipPairingEnabled,
+    .on_peer_connected            = OnPeerConnected,
 };
 
 static EebusError HemsConstruct(Hems* self);
@@ -222,7 +233,7 @@ EebusError AddMaMgcp(Hems* self, DeviceLocalObject* device_local, EntityLocalObj
   return kEebusErrorOk;
 }
 
-EebusError HemsStart(Hems* hems, int32_t port, const char* role, TlsCertificateObject* tls_certificate) {
+EebusError HemsStart(Hems* hems, uint16_t port, const char* role, TlsCertificateObject* tls_certificate) {
   if (tls_certificate == NULL) {
     return kEebusErrorInputArgument;
   }
@@ -294,7 +305,7 @@ EebusError HemsStart(Hems* hems, int32_t port, const char* role, TlsCertificateO
   return kEebusErrorOk;
 }
 
-HemsObject* HemsOpen(int32_t port, const char* role, TlsCertificateObject* tls_certificate) {
+HemsObject* HemsOpen(uint16_t port, const char* role, TlsCertificateObject* tls_certificate) {
   Hems* const hems = (Hems*)EEBUS_MALLOC(sizeof(Hems));
   if (hems == NULL) {
     return NULL;
@@ -403,6 +414,29 @@ void OnShipStateUpdate(ServiceReaderObject* self, const char* ski, SmeState stat
   UNUSED(self);
 
   printf("Ship state update for SKI %s: %d\n", ski, state);
+}
+
+static void OnShipPairingAccepted(
+    ServiceReaderObject* self,
+    const char* trust_ship_id,
+    const char* trust_fingerprint,
+    const char* trust_curve
+) {
+  UNUSED(self);
+  UNUSED(trust_fingerprint);
+  UNUSED(trust_curve);
+  printf("SHIP pairing accepted for %s\n", trust_ship_id);
+}
+
+static void OnShipPairingEnabled(ServiceReaderObject* self, bool enabled) {
+  UNUSED(self);
+  printf("SHIP pairing %s\n", enabled ? "enabled" : "disabled");
+}
+
+static void OnPeerConnected(ServiceReaderObject* self, const ShipPeerIdentity* peer) {
+  UNUSED(self);
+  UNUSED(peer);
+  printf("SHIP peer connected\n");
 }
 
 bool IsWaitingForTrustAllowed(const ServiceReaderObject* self, const char* ski) {

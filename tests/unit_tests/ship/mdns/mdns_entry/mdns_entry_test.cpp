@@ -353,3 +353,370 @@ INSTANTIATE_TEST_SUITE_P(
         }
     )
 );
+
+TEST(MdnsEntrySetHostTest, RepeatedUpdatesReplaceTheHostWithoutLeaking) {
+  {
+    MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
+    ASSERT_NE(entry, nullptr);
+
+    EXPECT_EQ(MdnsEntrySetHost(entry.get(), "host-a.local"), kEebusErrorOk);
+    EXPECT_STREQ(entry->host, "host-a.local");
+
+    // updated again within a browse cycle, as the lwIP mDNS client does for an entry it already tracks
+    EXPECT_EQ(MdnsEntrySetHost(entry.get(), "192.168.0.40"), kEebusErrorOk);
+    EXPECT_STREQ(entry->host, "192.168.0.40");
+
+    // setting the value it already has (the argument may point at the current host)
+    EXPECT_EQ(MdnsEntrySetHost(entry.get(), entry->host), kEebusErrorOk);
+    EXPECT_STREQ(entry->host, "192.168.0.40");
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+TEST(MdnsEntrySetHostTest, NullHostFailsAndKeepsTheCurrentOne) {
+  {
+    MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
+    ASSERT_NE(entry, nullptr);
+    EXPECT_EQ(MdnsEntrySetHost(entry.get(), "host-a.local"), kEebusErrorOk);
+
+    EXPECT_EQ(MdnsEntrySetHost(entry.get(), nullptr), kEebusErrorMemoryAllocate);
+    EXPECT_STREQ(entry->host, "host-a.local");
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+// Builds a txt record from "key=value" strings, each one preceded by its length
+static std::string MakeTxtRecord(std::initializer_list<std::string_view> records) {
+  std::string txt;
+  for (const std::string_view record : records) {
+    txt.push_back(static_cast<char>(record.size()));
+    txt.append(record);
+  }
+
+  return txt;
+}
+
+TEST(MdnsEntryParseTxtRecordTest, RepeatedKeyKeepsTheFirstValueWithoutLeaking) {
+  {
+    MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
+    ASSERT_NE(entry, nullptr);
+
+    const std::string txt = MakeTxtRecord({"id=first", "id=second", "id=third", "path=/ship/", "path=/other/"});
+    EXPECT_EQ(MdnsEntryParseTxtRecord(entry.get(), txt.data(), (uint16_t)txt.size()), kEebusErrorOk);
+
+    EXPECT_STREQ(MdnsEntryGetId(entry.get()), "first");
+    EXPECT_STREQ(MdnsEntryGetPath(entry.get()), "/ship/");
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+TEST(MdnsEntryParseTxtRecordTest, ManyRepeatedKeysDoNotLeak) {
+  {
+    MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
+    ASSERT_NE(entry, nullptr);
+
+    // a record of 100 entries of 4 bytes each fits into the 16 bit size of a txt record
+    std::string txt;
+    for (int i = 0; i < 100; ++i) {
+      txt += MakeTxtRecord({"id=x"});
+    }
+
+    EXPECT_EQ(MdnsEntryParseTxtRecord(entry.get(), txt.data(), (uint16_t)txt.size()), kEebusErrorOk);
+    EXPECT_STREQ(MdnsEntryGetId(entry.get()), "x");
+
+    // only the value of the entry is alive besides the entry itself
+    const size_t live_with_one_id = heap_used_table.size();
+    EXPECT_EQ(MdnsEntryParseTxtRecord(entry.get(), txt.data(), (uint16_t)txt.size()), kEebusErrorOk);
+    EXPECT_EQ(heap_used_table.size(), live_with_one_id);
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+TEST(MdnsEntryParseTxtRecordTest, PrefixOfKnownKeyIsNotAccepted) {
+  {
+    MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
+    ASSERT_NE(entry, nullptr);
+
+    // "i", "p", "s", "t", "r", "b", "m" and "ty" are only the beginning of a known key
+    const std::string txt = MakeTxtRecord({"i=x", "p=x", "s=x", "t=x", "r=x", "b=x", "m=x", "ty=x", "txtver=x"});
+    EXPECT_EQ(MdnsEntryParseTxtRecord(entry.get(), txt.data(), (uint16_t)txt.size()), kEebusErrorOk);
+
+    EXPECT_EQ(MdnsEntryGetTxtVers(entry.get()), nullptr);
+    EXPECT_EQ(MdnsEntryGetId(entry.get()), nullptr);
+    EXPECT_EQ(MdnsEntryGetPath(entry.get()), nullptr);
+    EXPECT_EQ(MdnsEntryGetSki(entry.get()), nullptr);
+    EXPECT_EQ(MdnsEntryGetRegister(entry.get()), nullptr);
+    EXPECT_EQ(MdnsEntryGetBrand(entry.get()), nullptr);
+    EXPECT_EQ(MdnsEntryGetType(entry.get()), nullptr);
+    EXPECT_EQ(MdnsEntryGetModel(entry.get()), nullptr);
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+TEST(MdnsEntryParseTxtRecordTest, ExactKeysAreStillAccepted) {
+  {
+    MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
+    ASSERT_NE(entry, nullptr);
+
+    const std::string txt = MakeTxtRecord({"txtvers=1", "id=a", "type=GCPH", "register=true"});
+    EXPECT_EQ(MdnsEntryParseTxtRecord(entry.get(), txt.data(), (uint16_t)txt.size()), kEebusErrorOk);
+
+    EXPECT_STREQ(MdnsEntryGetTxtVers(entry.get()), "1");
+    EXPECT_STREQ(MdnsEntryGetId(entry.get()), "a");
+    EXPECT_STREQ(MdnsEntryGetType(entry.get()), "GCPH");
+    EXPECT_STREQ(MdnsEntryGetRegister(entry.get()), "true");
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+TEST(MdnsEntryParseTxtRecordTest, NewRecordReplacesTheValuesOfAnEntryWithoutLeaking) {
+  {
+    MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
+    ASSERT_NE(entry, nullptr);
+
+    const std::string first = MakeTxtRecord({"ski=aaaa", "path=/ship/"});
+    EXPECT_EQ(MdnsEntryParseTxtRecord(entry.get(), first.data(), (uint16_t)first.size()), kEebusErrorOk);
+    EXPECT_STREQ(MdnsEntryGetSki(entry.get()), "aaaa");
+
+    // the same entry is resolved again with changed values, as a browse client does for an entry it tracks
+    const std::string second = MakeTxtRecord({"ski=bbbb", "path=/ship/"});
+    EXPECT_EQ(MdnsEntryParseTxtRecord(entry.get(), second.data(), (uint16_t)second.size()), kEebusErrorOk);
+    EXPECT_STREQ(MdnsEntryGetSki(entry.get()), "bbbb");
+    EXPECT_STREQ(MdnsEntryGetPath(entry.get()), "/ship/");
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+TEST(MdnsEntryParseTxtRecordTest, AllocationFailureIsReportedAndLeavesNothingBehind) {
+  {
+    MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
+    ASSERT_NE(entry, nullptr);
+
+    const std::string txt = MakeTxtRecord({"id=a", "ski=bbbb"});
+
+    AllocatorFailAfter(0);
+    EXPECT_EQ(MdnsEntryParseTxtRecord(entry.get(), txt.data(), (uint16_t)txt.size()), kEebusErrorMemoryAllocate);
+    AllocatorFailAfter(-1);
+
+    EXPECT_EQ(MdnsEntryGetId(entry.get()), nullptr);
+    EXPECT_EQ(MdnsEntryGetSki(entry.get()), nullptr);
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+TEST(MdnsEntryParseTxtRecordTest, UnsupportedKeysAreSkippedWithoutFailingTheParse) {
+  {
+    MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
+    ASSERT_NE(entry, nullptr);
+
+    const std::string txt = MakeTxtRecord({"unknown=x", "id=a", "s=x", "ski=bbbb"});
+    EXPECT_EQ(MdnsEntryParseTxtRecord(entry.get(), txt.data(), (uint16_t)txt.size()), kEebusErrorOk);
+
+    EXPECT_STREQ(MdnsEntryGetId(entry.get()), "a");
+    EXPECT_STREQ(MdnsEntryGetSki(entry.get()), "bbbb");
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+TEST(MdnsEntryParseTxtRecordTest, EmptyKeyOrValueIsReportedButLaterItemsAreStillCollected) {
+  {
+    MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
+    ASSERT_NE(entry, nullptr);
+
+    // The same record through the backends that call MdnsEntryTxtRecordAdd() per item gives ski=good as well
+    const std::string txt = MakeTxtRecord({"ski=", "=x", "ski=good", "id=a"});
+    EXPECT_EQ(MdnsEntryParseTxtRecord(entry.get(), txt.data(), (uint16_t)txt.size()), kEebusErrorParse);
+
+    EXPECT_STREQ(MdnsEntryGetSki(entry.get()), "good");
+    EXPECT_STREQ(MdnsEntryGetId(entry.get()), "a");
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+TEST(MdnsEntryTxtRecordTest, ValuesAreStoredOnlyOnCommit) {
+  {
+    MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
+    ASSERT_NE(entry, nullptr);
+
+    MdnsEntryTxtRecordState state = {0};
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&state, "ski", 3, "aaaa", 4), kEebusErrorOk);
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&state, "id", 2, "x", 1), kEebusErrorOk);
+    EXPECT_EQ(MdnsEntryGetSki(entry.get()), nullptr);
+    EXPECT_EQ(MdnsEntryGetId(entry.get()), nullptr);
+
+    MdnsEntryTxtRecordCommit(entry.get(), &state);
+    EXPECT_STREQ(MdnsEntryGetSki(entry.get()), "aaaa");
+    EXPECT_STREQ(MdnsEntryGetId(entry.get()), "x");
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+TEST(MdnsEntryTxtRecordTest, FirstOccurrenceOfAKeyWins) {
+  {
+    MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
+    ASSERT_NE(entry, nullptr);
+
+    // the items of one record, added one by one as the Avahi and FreeRTOS backends do
+    MdnsEntryTxtRecordState state = {0};
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&state, "ski", 3, "aaaa", 4), kEebusErrorOk);
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&state, "ski", 3, "bbbb", 4), kEebusErrorOk);
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&state, "id", 2, "x", 1), kEebusErrorOk);
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&state, "ski", 3, "cccc", 4), kEebusErrorOk);
+    MdnsEntryTxtRecordCommit(entry.get(), &state);
+
+    EXPECT_STREQ(MdnsEntryGetSki(entry.get()), "aaaa");
+    EXPECT_STREQ(MdnsEntryGetId(entry.get()), "x");
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+TEST(MdnsEntryTxtRecordTest, CommitReplacesTheValuesOfAnEntryWithoutLeaking) {
+  {
+    MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
+    ASSERT_NE(entry, nullptr);
+
+    MdnsEntryTxtRecordState first_record = {0};
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&first_record, "ski", 3, "aaaa", 4), kEebusErrorOk);
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&first_record, "id", 2, "x", 1), kEebusErrorOk);
+    MdnsEntryTxtRecordCommit(entry.get(), &first_record);
+
+    // the same entry is filled again from another record, which does not have the id
+    MdnsEntryTxtRecordState second_record = {0};
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&second_record, "ski", 3, "bbbb", 4), kEebusErrorOk);
+    MdnsEntryTxtRecordCommit(entry.get(), &second_record);
+
+    EXPECT_STREQ(MdnsEntryGetSki(entry.get()), "bbbb");
+    EXPECT_STREQ(MdnsEntryGetId(entry.get()), "x");
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+TEST(MdnsEntryTxtRecordTest, DiscardLeavesTheEntryAsItWas) {
+  {
+    MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
+    ASSERT_NE(entry, nullptr);
+
+    MdnsEntryTxtRecordState first_record = {0};
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&first_record, "ski", 3, "aaaa", 4), kEebusErrorOk);
+    MdnsEntryTxtRecordCommit(entry.get(), &first_record);
+
+    MdnsEntryTxtRecordState second_record = {0};
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&second_record, "ski", 3, "bbbb", 4), kEebusErrorOk);
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&second_record, "id", 2, "x", 1), kEebusErrorOk);
+    MdnsEntryTxtRecordDiscard(&second_record);
+
+    EXPECT_STREQ(MdnsEntryGetSki(entry.get()), "aaaa");
+    EXPECT_EQ(MdnsEntryGetId(entry.get()), nullptr);
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+TEST(MdnsEntryTxtRecordTest, UnsupportedAndPrefixKeysAreRejected) {
+  {
+    MdnsEntryTxtRecordState state = {0};
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&state, "unknown", 7, "x", 1), kEebusErrorParse);
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&state, "s", 1, "x", 1), kEebusErrorParse);
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&state, nullptr, 0, "x", 1), kEebusErrorParse);
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(nullptr, "ski", 3, "x", 1), kEebusErrorInputArgumentNull);
+    EXPECT_EQ(state.seen_keys, 0u);
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+TEST(MdnsEntryTxtRecordTest, FailedAttemptDoesNotHideALaterOccurrenceOfTheKey) {
+  {
+    MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
+    ASSERT_NE(entry, nullptr);
+
+    MdnsEntryTxtRecordState state = {0};
+
+    AllocatorFailAfter(0);
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&state, "ski", 3, "aaaa", 4), kEebusErrorMemoryAllocate);
+    AllocatorFailAfter(-1);
+
+    // The first occurrence was not collected, so the next one is the first one that is taken
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&state, "ski", 3, "bbbb", 4), kEebusErrorOk);
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&state, "ski", 3, "cccc", 4), kEebusErrorOk);
+    MdnsEntryTxtRecordCommit(entry.get(), &state);
+
+    EXPECT_STREQ(MdnsEntryGetSki(entry.get()), "bbbb");
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+TEST(MdnsEntryTxtRecordTest, EmptyValueDoesNotHideALaterOccurrenceOfTheKey) {
+  {
+    MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
+    ASSERT_NE(entry, nullptr);
+
+    MdnsEntryTxtRecordState state = {0};
+
+    // The first occurrences have no usable value, so nothing is collected and the key is not taken
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&state, "ski", 3, "", 0), kEebusErrorParse);
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&state, "ski", 3, nullptr, 4), kEebusErrorParse);
+
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&state, "ski", 3, "aaaa", 4), kEebusErrorOk);
+    EXPECT_EQ(MdnsEntryTxtRecordAdd(&state, "ski", 3, "bbbb", 4), kEebusErrorOk);
+    MdnsEntryTxtRecordCommit(entry.get(), &state);
+
+    EXPECT_STREQ(MdnsEntryGetSki(entry.get()), "aaaa");
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+TEST(MdnsEntryParseTxtRecordTest, FailedRecordLeavesTheValuesTheEntryHadUntouched) {
+  {
+    MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
+    ASSERT_NE(entry, nullptr);
+
+    const std::string first = MakeTxtRecord({"ski=aaaa", "path=/ship/"});
+    EXPECT_EQ(MdnsEntryParseTxtRecord(entry.get(), first.data(), (uint16_t)first.size()), kEebusErrorOk);
+
+    // the second item of the record cannot be copied: neither the ski nor the id of the record is taken
+    const std::string second = MakeTxtRecord({"ski=bbbb", "id=x"});
+    AllocatorFailAfter(1);
+    EXPECT_EQ(MdnsEntryParseTxtRecord(entry.get(), second.data(), (uint16_t)second.size()), kEebusErrorMemoryAllocate);
+    AllocatorFailAfter(-1);
+
+    EXPECT_STREQ(MdnsEntryGetSki(entry.get()), "aaaa");
+    EXPECT_STREQ(MdnsEntryGetPath(entry.get()), "/ship/");
+    EXPECT_EQ(MdnsEntryGetId(entry.get()), nullptr);
+  }
+
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}

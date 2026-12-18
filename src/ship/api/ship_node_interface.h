@@ -165,6 +165,11 @@ struct ShipNodeInterface {
       const char* ship_id,
       const char* fingerprint
   );
+
+  /**
+   * @brief Restore devA's current addCu peer from its persistent trust store.
+   */
+  EebusError (*restore_ship_pairing_peer)(ShipNodeObject* self, const char* ship_id, const char* fingerprint);
 };
 
 /**
@@ -240,7 +245,7 @@ struct ShipNodeObject {
   (SHIP_NODE_INTERFACE(obj)->announce_ship_pairing_request(obj, entry))
 
 /**
- * @brief Configures a peer's SHIP ID and expected certificate fingerprint
+ * @brief Ship Node Register Remote Fingerprint With Ship Id caller definition
  */
 #define SHIP_NODE_REGISTER_REMOTE_FINGERPRINT_WITH_SHIP_ID(obj, ship_id, fingerprint) \
   (SHIP_NODE_INTERFACE(obj)->register_remote_fingerprint_with_ship_id(obj, ship_id, fingerprint))
@@ -250,6 +255,12 @@ struct ShipNodeObject {
  */
 #define SHIP_NODE_UNREGISTER_REMOTE_FINGERPRINT_WITH_SHIP_ID(obj, ship_id, fingerprint) \
   (SHIP_NODE_INTERFACE(obj)->unregister_remote_fingerprint_with_ship_id(obj, ship_id, fingerprint))
+
+/**
+ * @brief Restores a previously paired peer using its SHIP ID and certificate fingerprint
+ */
+#define SHIP_NODE_RESTORE_SHIP_PAIRING_PEER(obj, ship_id, fingerprint) \
+  (SHIP_NODE_INTERFACE(obj)->restore_ship_pairing_peer(obj, ship_id, fingerprint))
 
 #ifdef __cplusplus
 }

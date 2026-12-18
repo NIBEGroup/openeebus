@@ -94,6 +94,20 @@ static inline bool StringEqualsIgnoreCase(const char* a, const char* b) {
 }
 
 /**
+ * @brief Equality of two buffers of the same length, ignoring the case
+ *
+ * The case is folded with tolower(), so it assumes the "C" locale, in which only the letters A to Z are folded and
+ * every other byte, such as the bytes of a UTF-8 character, is compared as it is. This is how DNS compares names
+ * (RFC 1035 section 2.3.3, RFC 6762 section 16). The buffers need not be NUL terminated and may contain NUL bytes.
+ *
+ * @param a First buffer, @p n bytes (may be NULL)
+ * @param b Second buffer, @p n bytes (may be NULL)
+ * @param n Number of bytes of both buffers
+ * @return true if all the bytes are equal ignoring the case, false if a buffer is NULL
+ */
+bool StringNEqualsIgnoreCase(const char* a, const char* b, size_t n);
+
+/**
  * @brief Case-insensitive equality of a buffer that is not NUL terminated and a string
  *
  * The whole of @p s has to match: a buffer holding only a prefix of it, or
@@ -190,6 +204,18 @@ char* StringWithHexUpper(const uint8_t* data, size_t data_len);
 bool StringHexToBytes(const char* s, uint8_t* data, size_t data_len);
 
 /**
+ * @brief Converts a string of decimal digits to a 16-bit unsigned number, e.g. a TCP port from a command line.
+ *
+ * The conversion is strict: the whole string must be one decimal number. A sign, white space, trailing characters
+ * and a value above UINT16_MAX are rejected, so nothing is silently truncated or wrapped.
+ *
+ * @param s NUL terminated string, e.g. "4712"
+ * @param[out] out Receives the number. It is left unchanged when false is returned. Can be NULL to only validate.
+ * @return true if @p s is a decimal number in the range 0..65535, false if it is NULL, empty or not such a number
+ */
+bool StringToUint16(const char* s, uint16_t* out);
+
+/**
  * @brief Tokenizes a string based on specified delimiters.
  *
  * This function splits the input string into tokens using the provided
@@ -213,6 +239,19 @@ bool StringHexToBytes(const char* s, uint8_t* data, size_t data_len);
  *       until all tokens have been processed.
  */
 char* StringToken(char* s, const char* delimiters, char** p);
+
+/**
+ * @brief Checks whether a list of tokens contains a token, ignoring the case
+ *
+ * Meant for the values of HTTP headers such as "Connection: keep-alive, Upgrade".
+ *
+ * @param list Tokens separated by any of the delimiters. It is split with StringToken(), so it is modified in place
+ *        and has to be mutable.
+ * @param delimiters A string containing all delimiter characters
+ * @param token Token to look for
+ * @return true if one of the tokens of @p list is equal to @p token ignoring the case
+ */
+bool StringListHasTokenIgnoreCase(char* list, const char* delimiters, const char* token);
 
 /**
  * @brief Converts all characters to uppercase

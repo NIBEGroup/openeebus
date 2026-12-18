@@ -24,7 +24,6 @@ target_sources(
   ${EEBUS_DATA_SOURCES}
   ${MAIN_PROJ_SOURCES_PATH}/spine/device/sender.c
   ${MAIN_PROJ_SOURCES_PATH}/common/eebus_date_time/eebus_time.c
-  ${MAIN_PROJ_SOURCES_PATH}/common/json_impl_cjson.c
   ${MAIN_PROJ_SOURCES_PATH}/common/string_util.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/model/datagram.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/model/entity_types.c
@@ -83,7 +82,6 @@ target_link_libraries(
   ${TEST_NAME}
   PRIVATE
   ${PROJECT_LINK_LIBRARIES}
-  cjson
 )
 
 add_test(

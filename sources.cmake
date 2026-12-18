@@ -1,5 +1,7 @@
 include(${CMAKE_CURRENT_LIST_DIR}/src/common/eebus_data/eebus_data_sources.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/src/common/eebus_date_time/eebus_date_time_sources.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/src/ship/mdns/mdns_dns/mdns_dns_sources.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/src/ship/websocket/websocket_sources.cmake)
 
 set(SOURCES
   src/cli/eebus_cli.c
@@ -16,7 +18,6 @@ set(SOURCES
   src/common/debug.c
   src/common/eebus_device_info.c
   src/common/eebus_math/eebus_math.c
-  src/common/json_impl_cjson.c
   src/common/message_buffer.c
   src/common/service_details.c
   src/common/string_lut.c
@@ -31,7 +32,8 @@ set(SOURCES
   src/ship/mdns/mdns_debug.c
   src/ship/ship_connection/ship_connection.c
   src/ship/ship_connection/ship_connection_debug.c
-  src/ship/ship_connection/ship_message.c
+  src/ship/model/ship_data_payload.c
+  src/ship/model/ship_message.c
   src/ship/ship_connection/ship_message_deserialize.c
   src/ship/ship_connection/ship_message_serialize.c
   src/ship/ship_connection/client.c
@@ -43,13 +45,6 @@ set(SOURCES
   src/ship/ship_pairing/ship_pairing_entry.c
   src/ship/ship_pairing/ship_pairing_digest.c
   src/ship/ship_pairing/ship_pairing_request.c
-  src/ship/websocket/websocket.c
-  src/ship/websocket/websocket_client_creator.c
-  src/ship/websocket/websocket_server_creator.c
-  src/ship/websocket/websocket_client.c
-  src/ship/websocket/websocket_server.c
-  src/ship/websocket/http_server.c
-  src/ship/websocket/websocket_debug.c
   src/spine/binding/binding_manager.c
   src/spine/device/data_reader.c
   src/spine/device/device_local.c
@@ -175,6 +170,7 @@ set(SOURCES
 
 list(APPEND SOURCES ${EEBUS_DATE_TIME_SOURCES})
 list(APPEND SOURCES ${EEBUS_DATA_SOURCES})
+list(APPEND SOURCES ${EEBUS_WEBSOCKET_SOURCES})
 
 set(HEADERS
   src/cli/eebus_cli.h
@@ -200,7 +196,11 @@ set(HEADERS
   src/common/eebus_timer/eebus_timer.h
   src/common/eebus_errors.h
   src/common/eebus_malloc.h
-  src/common/json.h
+  src/common/freertos/freertos.h
+  src/common/freertos/queue.h
+  src/common/freertos/semphr.h
+  src/common/freertos/task.h
+  src/common/freertos/timers.h
   src/common/message_buffer.h
   src/common/eebus_arguments.h
   src/common/eebus_bool/eebus_bool.h
@@ -226,10 +226,12 @@ set(HEADERS
   src/ship/api/info_provider_interface.h
   src/ship/api/mdns_entry.h
   src/ship/api/ship_mdns_interface.h
+  src/ship/api/ship_mdns_impl_interface.h
   src/ship/api/ship_pairing_entry.h
   src/ship/api/ship_pairing_interface.h
   src/ship/api/ship_connection_interface.h
-  src/ship/api/ship_message.h
+  src/ship/model/ship_data_payload.h
+  src/ship/model/ship_message.h
   src/ship/api/ship_node_interface.h
   src/ship/api/ship_node_reader_interface.h
   src/ship/api/tls_certificate_interface.h
@@ -240,7 +242,7 @@ set(HEADERS
   src/ship/api/node_connection_interface.h
   src/ship/api/websocket_interface.h
   src/ship/mdns/ship_mdns.h
-  src/ship/model/model.h
+  src/ship/mdns/ship_mdns_impl.h
   src/ship/model/types.h
   src/ship/ship_node/node_connection.h
   src/ship/ship_node/node_connection_internal.h
@@ -261,14 +263,6 @@ set(HEADERS
   src/ship/ship_connection/client.h
   src/ship/ship_connection/server.h
   src/ship/ship_connection/types.h
-  src/ship/websocket/websocket.h
-  src/ship/websocket/websocket_client.h
-  src/ship/websocket/websocket_internal.h
-  src/ship/websocket/websocket_server.h
-  src/ship/websocket/http_server.h
-  src/ship/websocket/websocket_client_creator.h
-  src/ship/websocket/websocket_server_creator.h
-  src/ship/websocket/websocket_debug.h
   src/ship/tls_certificate/tls_certificate.h
   src/spine/api/binding_manager_interface.h
   src/spine/api/device_interface.h
@@ -331,6 +325,8 @@ set(HEADERS
   src/spine/model/binding_management_types.inc
   src/spine/model/command_frame_types.h
   src/spine/model/command_frame_types.inc
+  src/spine/model/command_frame_types_default.inc
+  src/spine/model/command_frame_types_lpc_mpc.inc
   src/spine/model/common_data_types.h
   src/spine/model/common_data_types.inc
   src/spine/model/data_tunneling_types.h
@@ -494,16 +490,40 @@ set(HEADERS
 
 list(APPEND HEADERS ${EEBUS_DATE_TIME_HEADERS})
 list(APPEND HEADERS ${EEBUS_DATA_HEADERS})
+list(APPEND HEADERS ${EEBUS_WEBSOCKET_HEADERS})
+list(APPEND HEADERS ${MDNS_DNS_HEADERS})
 
 if (FREERTOS)
+  # mDNS backend for FreeRTOS targets: FREERTOS (default) uses the ESP-IDF-
+  # derived responder in ship_mdns_freertos.c; LWIP uses ship_mdns_lwip.c
+  # (built directly on lwIP's own lwip/apps/mdns.h responder). Independent
+  # of OPTION_WEBSOCKET_BACKEND - a target can mix either mdns backend with
+  # either websocket backend.
+  if(NOT DEFINED OPTION_FREERTOS_MDNS_BACKEND)
+    set(OPTION_FREERTOS_MDNS_BACKEND "FREERTOS")
+  endif()
+
   list(APPEND SOURCES
     src/common/eebus_mutex/eebus_mutex_freertos.c
     src/common/eebus_queue/eebus_queue_freertos.c
     src/common/eebus_timer/eebus_timer_freertos.c
     src/common/eebus_thread/eebus_thread_freertos.c
-    src/ship/mdns/ship_mdns_freertos.c
     src/ship/tls_certificate/tls_certificate_mbedtls.c
   )
+
+  if(OPTION_FREERTOS_MDNS_BACKEND STREQUAL "LWIP")
+    list(APPEND SOURCES
+      src/ship/mdns/ship_mdns.c
+      src/ship/mdns/ship_mdns_impl_lwip.c
+    )
+    list(APPEND SOURCES ${MDNS_DNS_SOURCES})
+  elseif(OPTION_FREERTOS_MDNS_BACKEND STREQUAL "FREERTOS")
+    list(APPEND SOURCES src/ship/mdns/ship_mdns_freertos.c)
+  else()
+    message(FATAL_ERROR
+      "Unknown OPTION_FREERTOS_MDNS_BACKEND '${OPTION_FREERTOS_MDNS_BACKEND}' (expected FREERTOS or LWIP)"
+    )
+  endif()
 else()
   list(APPEND SOURCES
     src/common/eebus_mutex/eebus_mutex.c

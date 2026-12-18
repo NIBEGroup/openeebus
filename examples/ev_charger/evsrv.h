@@ -43,7 +43,7 @@ struct EvsrvObject {
  * @param tls_certificate TLS Certificate object
  * @return Pointer to the EV Charger Service instance, or NULL on failure
  */
-EvsrvObject* EvsrvOpen(int32_t port, const char* role, TlsCertificateObject* tls_certificate);
+EvsrvObject* EvsrvOpen(uint16_t port, const char* role, TlsCertificateObject* tls_certificate);
 
 static inline void EvsrvClose(EvsrvObject* evsrv) {
   if (evsrv != NULL) {

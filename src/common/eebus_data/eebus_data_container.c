@@ -30,38 +30,53 @@ static EebusError
 CopyMatching(const EebusDataCfg* cfg, const void* base_addr, void* dst_base_addr, const void* data_to_match_base_addr);
 
 static bool SelectorsMatch(
-    const EebusDataCfg* cfg, const void* base_addr, const EebusDataCfg* selectors_cfg, const void* selectors_base_addr);
+    const EebusDataCfg* cfg,
+    const void* base_addr,
+    const EebusDataCfg* selectors_cfg,
+    const void* selectors_base_addr
+);
 
-static EebusError WritePartial(const EebusDataCfg* cfg, void* base_addr, const void* src_base_addr,
-    const EebusDataCfg* selectors_cfg, const void* selectors_base_addr, SelectorsMatcher selectors_matcher);
+static EebusError WritePartial(
+    const EebusDataCfg* cfg,
+    void* base_addr,
+    const void* src_base_addr,
+    const EebusDataCfg* selectors_cfg,
+    const void* selectors_base_addr,
+    SelectorsMatcher selectors_matcher
+);
 
-static void DeletePartial(const EebusDataCfg* cfg, void* base_addr, const EebusDataCfg* selectors_cfg,
-    const void* selectors_base_addr, SelectorsMatcher selectors_matcher, const EebusDataCfg* elements_cfg,
-    const void* elements_base_addr);
+static void DeletePartial(
+    const EebusDataCfg* cfg,
+    void* base_addr,
+    const EebusDataCfg* selectors_cfg,
+    const void* selectors_base_addr,
+    SelectorsMatcher selectors_matcher,
+    const EebusDataCfg* elements_cfg,
+    const void* elements_base_addr
+);
 
 const EebusDataInterface eebus_data_container_methods = {
-    .create_empty          = EebusDataBaseCreateEmpty,
-    .parse                 = EebusDataBaseParse,
-    .print_unformatted     = EebusDataBasePrintUnformatted,
-    .from_json_object_item = EebusDataSequenceFromJsonObjectItem,
-    .from_json_object      = EebusDataBaseFromJsonObject,
-    .to_json_object_item   = EebusDataSequenceToJsonObjectItem,
-    .to_json_object        = EebusDataBaseToJsonObject,
-    .copy                  = EebusDataBaseCopy,
-    .copy_matching         = CopyMatching,
-    .compare               = EebusDataSequenceCompare,
-    .is_null               = EebusDataSequenceIsNull,
-    .is_empty              = EebusDataSequenceIsEmpty,
-    .has_identifiers       = EebusDataSequenceHasIdentifiers,
-    .selectors_match       = SelectorsMatch,
-    .identifiers_match     = EebusDataSequenceIdentifiersMatch,
-    .read_elements         = EebusDataSequenceReadElements,
-    .write                 = EebusDataSequenceWrite,
-    .write_elements        = EebusDataSequenceWriteElements,
-    .write_partial         = WritePartial,
-    .delete_elements       = EebusDataSequenceDeleteElements,
-    .delete_partial        = DeletePartial,
-    .delete_               = EebusDataSequenceDelete,
+    .create_empty      = EebusDataBaseCreateEmpty,
+    .parse             = EebusDataBaseParse,
+    .parse_json_item   = EebusDataSequenceParseJsonItem,
+    .parse_json        = EebusDataBaseParseJson,
+    .print_unformatted = EebusDataBasePrintUnformatted,
+    .print_json_item   = EebusDataSequencePrintJsonItem,
+    .copy              = EebusDataBaseCopy,
+    .copy_matching     = CopyMatching,
+    .compare           = EebusDataSequenceCompare,
+    .is_null           = EebusDataSequenceIsNull,
+    .is_empty          = EebusDataSequenceIsEmpty,
+    .has_identifiers   = EebusDataSequenceHasIdentifiers,
+    .selectors_match   = SelectorsMatch,
+    .identifiers_match = EebusDataSequenceIdentifiersMatch,
+    .read_elements     = EebusDataSequenceReadElements,
+    .write             = EebusDataSequenceWrite,
+    .write_elements    = EebusDataSequenceWriteElements,
+    .write_partial     = WritePartial,
+    .delete_elements   = EebusDataSequenceDeleteElements,
+    .delete_partial    = DeletePartial,
+    .delete_           = EebusDataSequenceDelete,
 };
 
 EebusError
@@ -89,8 +104,12 @@ CopyMatching(const EebusDataCfg* cfg, const void* base_addr, void* dst_base_addr
   return EEBUS_DATA_COPY_MATCHING(list_cfg, *buf, *dst_buf, data_to_match_base_addr);
 }
 
-bool SelectorsMatch(const EebusDataCfg* cfg, const void* base_addr, const EebusDataCfg* selectors_cfg,
-    const void* selectors_base_addr) {
+bool SelectorsMatch(
+    const EebusDataCfg* cfg,
+    const void* base_addr,
+    const EebusDataCfg* selectors_cfg,
+    const void* selectors_base_addr
+) {
   UNUSED(cfg);
   UNUSED(base_addr);
   UNUSED(selectors_cfg);
@@ -99,8 +118,14 @@ bool SelectorsMatch(const EebusDataCfg* cfg, const void* base_addr, const EebusD
   return false;
 }
 
-EebusError WritePartial(const EebusDataCfg* cfg, void* base_addr, const void* src_base_addr,
-    const EebusDataCfg* selectors_cfg, const void* selectors_base_addr, SelectorsMatcher selectors_matcher) {
+EebusError WritePartial(
+    const EebusDataCfg* cfg,
+    void* base_addr,
+    const void* src_base_addr,
+    const EebusDataCfg* selectors_cfg,
+    const void* selectors_base_addr,
+    SelectorsMatcher selectors_matcher
+) {
   const EebusDataCfg* const list_cfg = (const EebusDataCfg*)cfg->metadata;
   if (!EEBUS_DATA_IS_LIST(list_cfg)) {
     EEBUS_ASSERT_ALWAYS();
@@ -124,9 +149,15 @@ EebusError WritePartial(const EebusDataCfg* cfg, void* base_addr, const void* sr
   return EEBUS_DATA_WRITE_PARTIAL(list_cfg, *buf, *src_buf, selectors_cfg, selectors_base_addr, selectors_matcher);
 }
 
-void DeletePartial(const EebusDataCfg* cfg, void* base_addr, const EebusDataCfg* selectors_cfg,
-    const void* selectors_base_addr, SelectorsMatcher selectors_matcher, const EebusDataCfg* elements_cfg,
-    const void* elements_base_addr) {
+void DeletePartial(
+    const EebusDataCfg* cfg,
+    void* base_addr,
+    const EebusDataCfg* selectors_cfg,
+    const void* selectors_base_addr,
+    SelectorsMatcher selectors_matcher,
+    const EebusDataCfg* elements_cfg,
+    const void* elements_base_addr
+) {
   const EebusDataCfg* const list_cfg = (const EebusDataCfg*)cfg->metadata;
   if (!EEBUS_DATA_IS_LIST(list_cfg)) {
     EEBUS_ASSERT_ALWAYS();
@@ -140,7 +171,14 @@ void DeletePartial(const EebusDataCfg* cfg, void* base_addr, const EebusDataCfg*
   }
 
   EEBUS_DATA_DELETE_PARTIAL(
-      list_cfg, *buf, selectors_cfg, selectors_base_addr, selectors_matcher, elements_cfg, elements_base_addr);
+      list_cfg,
+      *buf,
+      selectors_cfg,
+      selectors_base_addr,
+      selectors_matcher,
+      elements_cfg,
+      elements_base_addr
+  );
 }
 
 void EbusDataContainerListMatchFirst(

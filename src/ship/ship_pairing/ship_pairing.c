@@ -23,6 +23,7 @@
 #include <string.h>
 
 #include "src/common/debug.h"
+#include "src/common/eebus_errors.h"
 #include "src/common/eebus_mutex/eebus_mutex.h"
 #include "src/common/eebus_timer/eebus_timer.h"
 #include "src/common/string_util.h"
@@ -54,25 +55,30 @@ static void SetRingBuffer(ShipPairingObject* self, const ShipPairingRingBuffer* 
 static void SetSecret(ShipPairingObject* self, const uint8_t* secret, size_t secret_size);
 static void SetSupportedCurves(ShipPairingObject* self, uint32_t curves);
 static void SetEnabledCallback(ShipPairingObject* self, OnShipPairingEnabledCallback cb, void* ctx);
+static void
+SetMessageExchangeStatusCallback(ShipPairingObject* self, ShipPairingMessageExchangeStatusCallback cb, void* ctx);
 static bool IsEnabled(const ShipPairingObject* self);
 static void ShipPairingReportEnabled(ShipPairing* self);
 static ShipPairingResult ShipPairingEvaluateLocked(ShipPairing* ship_pairing, const ShipPairingEntry* entry);
 static bool ShipPairingHasTrustedPeerLocked(const ShipPairing* self);
+static EebusError
+ShipPairingConstruct(ShipPairing* self, const char* own_ship_id, const TlsCertificateObject* tls_certificate);
 
 static const ShipPairingInterface interface = {
-    .destruct                = Destruct,
-    .evaluate                = Evaluate,
-    .is_add_cu_activated     = IsAddCuActivated,
-    .activate_add_cu         = ActivateAddCu,
-    .deactivate_add_cu       = DeactivateAddCu,
-    .notify_message_exchange = NotifyMessageExchange,
-    .has_trusted_peer        = HasTrustedPeer,
-    .get_ring_buffer         = GetRingBuffer,
-    .set_ring_buffer         = SetRingBuffer,
-    .set_secret              = SetSecret,
-    .set_supported_curves    = SetSupportedCurves,
-    .set_enabled_callback    = SetEnabledCallback,
-    .is_enabled              = IsEnabled,
+    .destruct                             = Destruct,
+    .evaluate                             = Evaluate,
+    .is_add_cu_activated                  = IsAddCuActivated,
+    .activate_add_cu                      = ActivateAddCu,
+    .deactivate_add_cu                    = DeactivateAddCu,
+    .notify_message_exchange              = NotifyMessageExchange,
+    .has_trusted_peer                     = HasTrustedPeer,
+    .get_ring_buffer                      = GetRingBuffer,
+    .set_ring_buffer                      = SetRingBuffer,
+    .set_secret                           = SetSecret,
+    .set_supported_curves                 = SetSupportedCurves,
+    .set_enabled_callback                 = SetEnabledCallback,
+    .set_message_exchange_status_callback = SetMessageExchangeStatusCallback,
+    .is_enabled                           = IsEnabled,
 };
 
 static void ShipPairingTimeoutCallback(void* ctx);
@@ -100,59 +106,79 @@ static size_t ShipPairingCurrentIndex(const ShipPairing* self) {
   return (next == 0) ? (SHIP_PAIRING_RING_BUFFER_SIZE - 1) : (next - 1);
 }
 
-ShipPairingObject* ShipPairingCreate(const char* own_ship_id, const TlsCertificateObject* tls_certificate) {
+static EebusError
+ShipPairingConstruct(ShipPairing* self, const char* own_ship_id, const TlsCertificateObject* tls_certificate) {
+  // Override "virtual function table"
+  SHIP_PAIRING_INTERFACE(self) = &interface;
+
+  self->mutex       = NULL;
+  self->timer_mutex = NULL;
+
+  self->activation_revision       = 0;
+  self->timer_restart_in_progress = false;
+
+  self->reporting_enabled = false;
+  self->own_ship_id       = NULL;
+  self->own_fingerprint   = NULL;
+  self->secret_size       = 0;
+
+  memset(self->secret, 0, sizeof(self->secret));
+  self->supported_curves
+      = kShipPairingCurveSecp256r1 | kShipPairingCurveBrainpoolP256r1 | kShipPairingCurveBrainpoolP384r1;
+
+  // Nothing has been paired yet, so there is nothing to protect from a further request (section 4.3).
+  self->add_cu_activated = true;
+  memset(&self->ring_buffer, 0, sizeof(self->ring_buffer));
+  self->reactivation_timer         = NULL;
+  self->message_exchange_status_cb = NULL;
+  self->message_exchange_ctx       = NULL;
+  self->on_enabled_cb              = NULL;
+  self->enabled_ctx                = NULL;
+  self->reported_enabled           = false;
+
   if (StringIsEmpty(own_ship_id) || (tls_certificate == NULL)) {
-    return NULL;
+    return kEebusErrorInputArgumentNull;
   }
 
   const uint8_t* const cert = (const uint8_t*)TLS_CERTIFICATE_GET_CERTIFICATE(tls_certificate);
   const size_t cert_size    = TLS_CERTIFICATE_GET_CERTIFICATE_SIZE(tls_certificate);
 
-  const char* const fingerprint = TlsCertificateCalcFingerprintSha256(cert, cert_size);
-  if (fingerprint == NULL) {
+  self->own_fingerprint = TlsCertificateCalcFingerprintSha256(cert, cert_size);
+  if (self->own_fingerprint == NULL) {
     SHIP_PAIRING_DEBUG_PRINTF("%s(), failed to calculate own certificate fingerprint\n", __func__);
-    return NULL;
+    return kEebusErrorInit;
   }
 
+  self->own_ship_id = StringCopy(own_ship_id);
+  if (self->own_ship_id == NULL) {
+    return kEebusErrorMemoryAllocate;
+  }
+
+  self->mutex = EebusMutexCreate();
+  if (self->mutex == NULL) {
+    return kEebusErrorMemoryAllocate;
+  }
+
+  self->timer_mutex = EebusMutexCreate();
+  if (self->timer_mutex == NULL) {
+    return kEebusErrorMemoryAllocate;
+  }
+
+  self->reactivation_timer = EebusTimerCreate(ShipPairingTimeoutCallback, self);
+  if (self->reactivation_timer == NULL) {
+    return kEebusErrorMemoryAllocate;
+  }
+
+  return kEebusErrorOk;
+}
+
+ShipPairingObject* ShipPairingCreate(const char* own_ship_id, const TlsCertificateObject* tls_certificate) {
   ShipPairing* const self = (ShipPairing*)EEBUS_MALLOC(sizeof(ShipPairing));
   if (self == NULL) {
-    StringDelete((char*)fingerprint);
     return NULL;
   }
 
-  self->obj.interface_    = &interface;
-  self->reporting_enabled = false;
-  self->own_ship_id       = StringCopy(own_ship_id);
-  self->own_fingerprint   = fingerprint;
-  self->secret_size       = 0;
-
-  self->mutex                     = EebusMutexCreate();
-  self->timer_mutex               = EebusMutexCreate();
-  self->activation_revision       = 0;
-  self->timer_restart_in_progress = false;
-  memset(self->secret, 0, sizeof(self->secret));
-
-  self->supported_curves
-      = kShipPairingCurveSecp256r1 | kShipPairingCurveBrainpoolP256r1 | kShipPairingCurveBrainpoolP384r1;
-
-  // Nothing has been paired yet, so there is nothing to protect from a further
-  // request (section 4.3).
-  self->add_cu_activated = true;
-
-  memset(&self->ring_buffer, 0, sizeof(self->ring_buffer));
-
-  self->reactivation_timer            = EebusTimerCreate(ShipPairingTimeoutCallback, self);
-  self->message_exchange_available_cb = NULL;
-  self->message_exchange_ctx          = NULL;
-
-  self->on_enabled_cb = NULL;
-  self->enabled_ctx   = NULL;
-  // Nothing can be accepted until a secret is provided, so this is where it
-  // starts and any later change is worth reporting.
-  self->reported_enabled = false;
-
-  if ((self->own_ship_id == NULL) || (self->reactivation_timer == NULL) || (self->mutex == NULL)
-      || (self->timer_mutex == NULL)) {
+  if (ShipPairingConstruct(self, own_ship_id, tls_certificate) != kEebusErrorOk) {
     Destruct(SHIP_PAIRING_OBJECT(self));
     EEBUS_FREE(self);
     return NULL;
@@ -172,15 +198,19 @@ void Destruct(ShipPairingObject* self) {
 
   StringDelete((char*)ship_pairing->own_ship_id);
   ship_pairing->own_ship_id = NULL;
+
   StringDelete((char*)ship_pairing->own_fingerprint);
   ship_pairing->own_fingerprint = NULL;
 
-  // The secret outlives neither the object nor a core dump of it.
+  // Clear the secret before releasing the object, including for core dumps.
   memset(ship_pairing->secret, 0, sizeof(ship_pairing->secret));
   ship_pairing->secret_size = 0;
 
   EebusMutexDelete(ship_pairing->timer_mutex);
+  ship_pairing->timer_mutex = NULL;
+
   EebusMutexDelete(ship_pairing->mutex);
+  ship_pairing->mutex = NULL;
 }
 
 void ShipPairingTimeoutCallback(void* ctx) {
@@ -195,9 +225,9 @@ void ShipPairingTimeoutCallback(void* ctx) {
     return;
   }
 
-  const uint64_t revision                              = self->activation_revision;
-  const ShipPairingMessageExchangeAvailableCallback cb = self->message_exchange_available_cb;
-  void* const callback_ctx                             = self->message_exchange_ctx;
+  const uint64_t revision                           = self->activation_revision;
+  const ShipPairingMessageExchangeStatusCallback cb = self->message_exchange_status_cb;
+  void* const callback_ctx                          = self->message_exchange_ctx;
   EEBUS_MUTEX_UNLOCK(self->mutex);
 
   const bool message_exchange_available = (cb != NULL) && cb(callback_ctx);
@@ -492,15 +522,12 @@ void NotifyMessageExchange(ShipPairingObject* self) {
   ShipPairingReportEnabled(ship_pairing);
 }
 
-void ShipPairingSetMessageExchangeAvailableCallback(
-    ShipPairingObject* self,
-    ShipPairingMessageExchangeAvailableCallback cb,
-    void* ctx
-) {
+static void
+SetMessageExchangeStatusCallback(ShipPairingObject* self, ShipPairingMessageExchangeStatusCallback cb, void* ctx) {
   ShipPairing* const ship_pairing = SHIP_PAIRING(self);
   EEBUS_MUTEX_LOCK(ship_pairing->mutex);
-  ship_pairing->message_exchange_available_cb = cb;
-  ship_pairing->message_exchange_ctx          = ctx;
+  ship_pairing->message_exchange_status_cb = cb;
+  ship_pairing->message_exchange_ctx       = ctx;
   ++ship_pairing->activation_revision;
   EEBUS_MUTEX_UNLOCK(ship_pairing->mutex);
 }

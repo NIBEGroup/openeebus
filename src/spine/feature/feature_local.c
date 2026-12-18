@@ -98,6 +98,7 @@ static void PublishDataUpdateEvent(
     CommandClassifierType cmd_classifier
 );
 static EebusError ProcessNotify(FeatureLocal* self, const Message* msg);
+static ErrorNumberType CheckWriteAccess(const FeatureLocal* self, const Message* msg);
 static EebusError ProcessWriteInternal(FeatureLocal* self, const Message* msg);
 static EebusError ProcessWrite(FeatureLocal* self, const Message* msg);
 
@@ -674,7 +675,42 @@ EebusError ProcessWriteInternal(FeatureLocal* self, const Message* msg) {
   return kEebusErrorOk;
 }
 
+// Returns kErrorNumberTypeNoError if the remote device may write the function, otherwise the error number to send back
+static ErrorNumberType CheckWriteAccess(const FeatureLocal* self, const Message* msg) {
+  const FunctionObject* const function = FeatureGetFunction(FEATURE(self), msg->cmd->data_choice_type_id);
+  if (function == NULL) {
+    return kErrorNumberTypeCommandNotSupported;
+  }
+
+  const OperationsObject* const ops = FUNCTION_GET_OPERATIONS(function);
+  if ((ops == NULL) || !OPERATIONS_GET_WRITE(ops)) {
+    return kErrorNumberTypeCommandNotSupported;
+  }
+
+  const bool is_partial_write = (msg->filter_partial != NULL) || (msg->filter_delete != NULL);
+  if (is_partial_write && !OPERATIONS_GET_WRITE_PARTIAL(ops)) {
+    return kErrorNumberTypeRestrictedFunctionExchangeCombinationNotSupported;
+  }
+
+  return kErrorNumberTypeNoError;
+}
+
 EebusError ProcessWrite(FeatureLocal* self, const Message* msg) {
+  const ErrorNumberType access_error = CheckWriteAccess(self, msg);
+  if (access_error != kErrorNumberTypeNoError) {
+    if (msg->request_header == NULL) {
+      return kEebusErrorInvalid;
+    }
+
+    const ErrorType error = {
+        .error_number = access_error,
+        .description  = "The requested write operation is not permitted for this function",
+    };
+
+    SEND_RESULT_ERROR(MessageGetSender(msg), msg->request_header, FEATURE_GET_ADDRESS(FEATURE_OBJECT(self)), &error);
+    return kEebusErrorOk;
+  }
+
   if (VectorGetSize(&self->wr_approval_cbs) > 0) {
     PENDING_WRITE_REQUEST_CONTAINER_ADD(self->pending_write_requests, msg);
     ProcessWriteApprovalCallbacks(self, msg);

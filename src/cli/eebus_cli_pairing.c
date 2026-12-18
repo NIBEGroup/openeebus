@@ -94,7 +94,7 @@ static void Destruct(EebusCliHandlerObject* self) {
   PairingCli* const pairing_cli = PAIRING_CLI(self);
 
   if (pairing_cli->request != NULL) {
-    SHIP_NODE_ANNOUNCE_SHIP_PAIRING_REQUEST(EebusServiceGetShipNode(pairing_cli->service), NULL);
+    EEBUS_SERVICE_ANNOUNCE_SHIP_PAIRING_REQUEST(pairing_cli->service, NULL);
     ShipPairingRequestDelete(pairing_cli->request);
     pairing_cli->request = NULL;
   }
@@ -138,20 +138,18 @@ static void HandlePairingCliInfo(const PairingCli* self) {
 }
 
 static void HandlePairingCliSetSecret(const PairingCli* self, const char* secret_hex) {
-  ShipPairingObject* const pairing = SHIP_NODE_GET_SHIP_PAIRING(EebusServiceGetShipNode(self->service));
-  if (pairing == NULL) {
-    printf("This node has no shippairing evaluator\n");
-    return;
-  }
-
   uint8_t secret[SHIP_PAIRING_SECRET_SIZE];
   if (!StringHexToBytes(secret_hex, secret, sizeof(secret))) {
     printf("The secret has to be exactly %d hexadecimal digits\n", SHIP_PAIRING_SECRET_SIZE * 2);
     return;
   }
 
-  SHIP_PAIRING_SET_SECRET(pairing, secret, sizeof(secret));
+  const bool configured = EEBUS_SERVICE_SET_SHIP_PAIRING_SECRET(self->service, secret, sizeof(secret));
   memset(secret, 0, sizeof(secret));
+  if (!configured) {
+    printf("This node has no shippairing evaluator\n");
+    return;
+  }
 
   printf("Secret set. This node now evaluates requests addressed to it.\n");
 }
@@ -183,8 +181,7 @@ HandlePairingCliAnnounce(PairingCli* self, const char* for_id, const char* for_p
   }
 
   // Section 4.2: devZ trusts devA before publishing the request.
-  if (SHIP_NODE_REGISTER_REMOTE_FINGERPRINT_WITH_SHIP_ID(EebusServiceGetShipNode(self->service), for_id, for_par)
-      != kEebusErrorOk) {
+  if (EEBUS_SERVICE_REGISTER_REMOTE_FINGERPRINT_WITH_SHIP_ID(self->service, for_id, for_par) != kEebusErrorOk) {
     printf(
         "Could not configure trust in the target node. Stop any existing connection before changing its fingerprint\n"
     );
@@ -197,8 +194,10 @@ HandlePairingCliAnnounce(PairingCli* self, const char* for_id, const char* for_p
   self->request = request;
 
   const ShipPairingEntry* const entry = ShipPairingRequestGetEntry(request);
-  if (SHIP_NODE_ANNOUNCE_SHIP_PAIRING_REQUEST(EebusServiceGetShipNode(self->service), entry) != kEebusErrorOk) {
+  if (EEBUS_SERVICE_ANNOUNCE_SHIP_PAIRING_REQUEST(self->service, entry) != kEebusErrorOk) {
     printf("Could not announce the request\n");
+    ShipPairingRequestDelete(request);
+    self->request = NULL;
     return;
   }
 
@@ -212,16 +211,15 @@ static void HandlePairingCliStop(PairingCli* self) {
     ShipPairingRequestStop(self->request);
   }
 
-  SHIP_NODE_ANNOUNCE_SHIP_PAIRING_REQUEST(EebusServiceGetShipNode(self->service), NULL);
+  EEBUS_SERVICE_ANNOUNCE_SHIP_PAIRING_REQUEST(self->service, NULL);
   printf("Request withdrawn\n");
 }
 
 static void HandlePairingCliStatus(const PairingCli* self) {
-  ShipPairingObject* const pairing = SHIP_NODE_GET_SHIP_PAIRING(EebusServiceGetShipNode(self->service));
-
-  if (pairing != NULL) {
-    printf("Processing addCu-requests: %s\n", SHIP_PAIRING_IS_ADD_CU_ACTIVATED(pairing) ? "yes" : "no");
-    printf("Paired by a request:       %s\n", SHIP_PAIRING_HAS_TRUSTED_PEER(pairing) ? "yes" : "no");
+  EebusServiceShipPairingStatus status;
+  if (EEBUS_SERVICE_GET_SHIP_PAIRING_STATUS(self->service, &status)) {
+    printf("Processing addCu-requests: %s\n", status.is_add_cu_activated ? "yes" : "no");
+    printf("Paired by a request:       %s\n", status.has_trusted_peer ? "yes" : "no");
   }
 
   if (self->request != NULL) {

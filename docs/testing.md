@@ -49,8 +49,7 @@ To run a focused test target:
 ctest --test-dir tests/build -R '^string_util_test$' --output-on-failure
 ```
 
-Unit tests are also included in the root build when `OPTION_OPENEEBUS_TESTS=ON`
-(the default).
+Unit tests are also included in the root build when `OPTION_OPENEEBUS_TESTS=ON`.
 
 For a multi-configuration generator such as Visual Studio, select the same
 configuration when building and running tests:
