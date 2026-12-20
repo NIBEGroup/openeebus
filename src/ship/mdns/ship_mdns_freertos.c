@@ -504,6 +504,7 @@ void* MdnsBrowserLoop(void* parameters) {
 
   while (!mdns->cancel) {
     VectorFreeElements(mdns->found_entries);
+    VectorClear(mdns->found_entries);
 
     mdns_result_t* results = NULL;
     const esp_err_t err
