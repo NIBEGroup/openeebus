@@ -27,6 +27,9 @@
 extern "C" {
 #endif  // __cplusplus
 
+/** Length of an SKI in hex digits (SHA-1 of the public key), without the terminating NUL */
+#define SKI_SIZE 40
+
 /**
  * @brief Tls Certificate Interface
  * (Tls Certificate "virtual functions table" declaration)

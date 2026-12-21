@@ -33,6 +33,15 @@ static void OnRemoteServicesUpdate(ShipNodeReaderObject* self, const Vector* ent
 static void OnShipIdUpdate(ShipNodeReaderObject* self, const char* ski, const char* ship_id);
 static void OnShipStateUpdate(ShipNodeReaderObject* self, const char* ski, SmeState state);
 static bool IsWaitingForTrustAllowed(ShipNodeReaderObject* self, const char* ski);
+static void OnShipPairingAccepted(
+    ShipNodeReaderObject* self,
+    const char* trust_ship_id,
+    const char* trust_fingerprint,
+    const char* trust_curve
+);
+static void OnShipPairingEnabled(ShipNodeReaderObject* self, bool enabled);
+
+static void OnPeerConnected(ShipNodeReaderObject* self, const ShipPeerIdentity* peer);
 
 static const ShipNodeReaderInterface ship_node_reader_methods = {
     .destruct                     = Destruct,
@@ -43,6 +52,9 @@ static const ShipNodeReaderInterface ship_node_reader_methods = {
     .on_ship_id_update            = OnShipIdUpdate,
     .on_ship_state_update         = OnShipStateUpdate,
     .is_waiting_for_trust_allowed = IsWaitingForTrustAllowed,
+    .on_ship_pairing_accepted     = OnShipPairingAccepted,
+    .on_ship_pairing_enabled      = OnShipPairingEnabled,
+    .on_peer_connected            = OnPeerConnected,
 };
 
 static EebusError ShipNodeReaderMockConstruct(ShipNodeReaderMock* self);
@@ -112,4 +124,21 @@ void OnShipStateUpdate(ShipNodeReaderObject* self, const char* ski, SmeState sta
 bool IsWaitingForTrustAllowed(ShipNodeReaderObject* self, const char* ski) {
   ShipNodeReaderMock* const mock = SHIP_NODE_READER_MOCK(self);
   return mock->gmock->IsWaitingForTrustAllowed(self, ski);
+}
+
+static void OnShipPairingAccepted(
+    ShipNodeReaderObject* self,
+    const char* trust_ship_id,
+    const char* trust_fingerprint,
+    const char* trust_curve
+) {
+  SHIP_NODE_READER_MOCK(self)->gmock->OnShipPairingAccepted(self, trust_ship_id, trust_fingerprint, trust_curve);
+}
+
+static void OnShipPairingEnabled(ShipNodeReaderObject* self, bool enabled) {
+  SHIP_NODE_READER_MOCK(self)->gmock->OnShipPairingEnabled(self, enabled);
+}
+
+static void OnPeerConnected(ShipNodeReaderObject* self, const ShipPeerIdentity* peer) {
+  SHIP_NODE_READER_MOCK(self)->gmock->OnPeerConnected(self, peer);
 }

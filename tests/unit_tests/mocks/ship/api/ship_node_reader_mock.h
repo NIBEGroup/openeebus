@@ -41,6 +41,14 @@ class ShipNodeReaderGMockInterface {
   virtual void OnShipIdUpdate(ShipNodeReaderObject* self, const char* ski, const char* ship_id) = 0;
   virtual void OnShipStateUpdate(ShipNodeReaderObject* self, const char* ski, SmeState state)   = 0;
   virtual bool IsWaitingForTrustAllowed(ShipNodeReaderObject* self, const char* ski)            = 0;
+  virtual void OnShipPairingAccepted(
+      ShipNodeReaderObject* self,
+      const char* trust_ship_id,
+      const char* trust_fingerprint,
+      const char* trust_curve
+  )                                                                                      = 0;
+  virtual void OnShipPairingEnabled(ShipNodeReaderObject* self, bool enabled)            = 0;
+  virtual void OnPeerConnected(ShipNodeReaderObject* self, const ShipPeerIdentity* peer) = 0;
 };
 
 class ShipNodeReaderGMock : public ShipNodeReaderGMockInterface {
@@ -54,6 +62,9 @@ class ShipNodeReaderGMock : public ShipNodeReaderGMockInterface {
   MOCK_METHOD3(OnShipIdUpdate, void(ShipNodeReaderObject*, const char*, const char*));
   MOCK_METHOD3(OnShipStateUpdate, void(ShipNodeReaderObject*, const char*, SmeState));
   MOCK_METHOD2(IsWaitingForTrustAllowed, bool(ShipNodeReaderObject*, const char*));
+  MOCK_METHOD4(OnShipPairingAccepted, void(ShipNodeReaderObject*, const char*, const char*, const char*));
+  MOCK_METHOD2(OnShipPairingEnabled, void(ShipNodeReaderObject*, bool));
+  MOCK_METHOD2(OnPeerConnected, void(ShipNodeReaderObject*, const ShipPeerIdentity*));
 };
 
 typedef struct ShipNodeReaderMock {

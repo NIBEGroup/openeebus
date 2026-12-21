@@ -17,6 +17,8 @@
 
 #include <gtest/gtest.h>
 
+#include <memory>
+
 #include "src/ship/ship_connection/ship_connection.h"
 #include "src/ship/ship_node/node_connection_internal.h"
 #include "tests/unit_tests/memory_leak.inc"
@@ -149,6 +151,232 @@ TEST_F(NodeConnectionTest, ClientConnectBusyGuard) {
   EXPECT_EQ(released, SHIP_CONNECTION_OBJECT(ship_connection_mock));
 }
 
+// A connection mock the node connection handed back (released or detached): the test owns it from then on.
+// Its destructor must run exactly once.
+struct ShipConnectionMockDeleter {
+  void operator()(ShipConnectionMock* mock) const {
+    if (mock != nullptr) {
+      EXPECT_CALL(*mock->gmock, Destruct(testing::_)).Times(1);
+      ShipConnectionMockDelete(mock);
+    }
+  }
+};
+
+using ShipConnectionMockPtr = std::unique_ptr<ShipConnectionMock, ShipConnectionMockDeleter>;
+
+class NodeConnectionSimopenTest : public NodeConnectionTest {
+ protected:
+  // Starts our own outbound (client) connection; the mock stays owned by the node connection.
+  ShipConnectionObject* StartOutbound() {
+    WebsocketCreatorObject dummy_wsc{nullptr};
+    ship_connection_mock = nullptr;
+    EXPECT_EQ(NODE_CONNECTION_CLIENT_CONNECT(nc_, &dummy_wsc, "ship_id"), kEebusErrorOk);
+    return SHIP_CONNECTION_OBJECT(ship_connection_mock);
+  }
+
+  ShipConnectionObject* StartInbound() {
+    ship_connection_mock = nullptr;
+    EXPECT_EQ(NODE_CONNECTION_SERVER_CONNECT(nc_, nullptr, "ship_id"), kEebusErrorOk);
+    return SHIP_CONNECTION_OBJECT(ship_connection_mock);
+  }
+
+  static ShipConnectionMockPtr Own(ShipConnectionObject* sc) {
+    return ShipConnectionMockPtr{SHIP_CONNECTION_MOCK(sc)};
+  }
+
+  static ShipConnectionObject* Object(const ShipConnectionMockPtr& mock) {
+    return SHIP_CONNECTION_OBJECT(mock.get());
+  }
+};
+
+TEST_F(NodeConnectionSimopenTest, OutboundInFlightOnlyWhileOurClientHandshakes) {
+  EXPECT_FALSE(NODE_CONNECTION_IS_OUTBOUND_IN_FLIGHT(nc_));
+
+  StartOutbound();
+  EXPECT_TRUE(NODE_CONNECTION_IS_OUTBOUND_IN_FLIGHT(nc_));
+
+  EXPECT_TRUE(NODE_CONNECTION_ON_HANDSHAKE_COMPLETE(nc_));
+  EXPECT_FALSE(NODE_CONNECTION_IS_OUTBOUND_IN_FLIGHT(nc_));
+
+  const auto client{Own(NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc_))};
+}
+
+TEST_F(NodeConnectionSimopenTest, InboundConnectionIsNotAnOutboundAttempt) {
+  StartInbound();
+  EXPECT_TRUE(NODE_CONNECTION_IS_ATTEMPT_RUNNING(nc_));
+  EXPECT_FALSE(NODE_CONNECTION_IS_OUTBOUND_IN_FLIGHT(nc_));
+
+  const auto inbound{Own(NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc_))};
+}
+
+TEST_F(NodeConnectionSimopenTest, ClosedOutboundIsNoLongerInFlight) {
+  StartOutbound();
+  const auto client{Own(NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc_))};
+  NODE_CONNECTION_ON_CONNECTION_CLOSED(nc_);
+  EXPECT_FALSE(NODE_CONNECTION_IS_OUTBOUND_IN_FLIGHT(nc_));
+}
+
+TEST_F(NodeConnectionSimopenTest, YieldsOnceThenGivesWay) {
+  StartOutbound();
+  EXPECT_TRUE(NODE_CONNECTION_SHOULD_YIELD(nc_));
+  // the peer is dialing in again while our attempt still has not completed
+  EXPECT_FALSE(NODE_CONNECTION_SHOULD_YIELD(nc_));
+  EXPECT_FALSE(NODE_CONNECTION_SHOULD_YIELD(nc_));
+
+  const auto client{Own(NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc_))};
+}
+
+TEST_F(NodeConnectionSimopenTest, YieldCountSurvivesOwnAttempts) {
+  StartOutbound();
+  EXPECT_TRUE(NODE_CONNECTION_SHOULD_YIELD(nc_));
+  const auto first{Own(NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc_))};
+  NODE_CONNECTION_ON_CONNECTION_CLOSED(nc_);
+
+  // a new outbound attempt of ours must not make the peer wait again
+  StartOutbound();
+  EXPECT_FALSE(NODE_CONNECTION_SHOULD_YIELD(nc_));
+  const auto second{Own(NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc_))};
+}
+
+TEST_F(NodeConnectionSimopenTest, EstablishedConnectionClearsYieldCount) {
+  StartOutbound();
+  EXPECT_TRUE(NODE_CONNECTION_SHOULD_YIELD(nc_));
+  EXPECT_TRUE(NODE_CONNECTION_ON_HANDSHAKE_COMPLETE(nc_));
+  const auto first{Own(NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc_))};
+  NODE_CONNECTION_ON_CONNECTION_CLOSED(nc_);
+
+  StartOutbound();
+  EXPECT_TRUE(NODE_CONNECTION_SHOULD_YIELD(nc_));  // a later, genuine collision starts afresh
+  const auto second{Own(NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc_))};
+}
+
+TEST_F(NodeConnectionSimopenTest, AcceptedInboundClearsYieldCount) {
+  StartOutbound();
+  EXPECT_TRUE(NODE_CONNECTION_SHOULD_YIELD(nc_));
+  bool was_established{true};
+  const auto old_client{Own(NODE_CONNECTION_DETACH_CONNECTION(nc_, &was_established))};
+  ASSERT_NE(old_client, nullptr);
+
+  StartInbound();
+  const auto inbound{Own(NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc_))};
+  NODE_CONNECTION_ON_CONNECTION_CLOSED(nc_);
+
+  StartOutbound();
+  EXPECT_TRUE(NODE_CONNECTION_SHOULD_YIELD(nc_));
+  const auto outbound{Own(NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc_))};
+}
+
+TEST_F(NodeConnectionSimopenTest, DetachConnectionTakesTheOutboundInFlightAway) {
+  ShipConnectionObject* const sc{StartOutbound()};
+
+  bool was_established{true};
+  const auto old_client = Own(NODE_CONNECTION_DETACH_CONNECTION(nc_, &was_established));
+  EXPECT_EQ(Object(old_client), sc);
+  EXPECT_FALSE(was_established);
+
+  // no longer our client, but the attempt stays marked as running
+  EXPECT_FALSE(NODE_CONNECTION_IS_OUTBOUND_IN_FLIGHT(nc_));
+  EXPECT_TRUE(NODE_CONNECTION_IS_ATTEMPT_RUNNING(nc_));
+}
+
+TEST_F(NodeConnectionSimopenTest, ServerConnectIgnoresAHandshakeThatTheDetachedClientCompletedMeanwhile) {
+  StartOutbound();
+  bool was_established{true};
+  const auto old_client = Own(NODE_CONNECTION_DETACH_CONNECTION(nc_, &was_established));
+
+  // the old client finishes its handshake before it is stopped: it does not count for its replacement
+  EXPECT_TRUE(NODE_CONNECTION_ON_HANDSHAKE_COMPLETE(nc_));
+
+  const auto replacement = Own(StartInbound());
+  EXPECT_TRUE(NODE_CONNECTION_ON_HANDSHAKE_COMPLETE(nc_));  // the replacement still completes its own handshake
+}
+
+TEST_F(NodeConnectionSimopenTest, DetachConnectionHandsOutTheRunningConnection) {
+  ShipConnectionObject* const sc = StartInbound();
+
+  bool was_established{true};
+  const auto old_connection = Own(NODE_CONNECTION_DETACH_CONNECTION(nc_, &was_established));
+  EXPECT_EQ(Object(old_connection), sc);
+  EXPECT_FALSE(was_established);  // still handshaking: the application never heard of it
+
+  // detached, but the attempt stays marked as running so nothing can start meanwhile
+  EXPECT_TRUE(NODE_CONNECTION_IS_ATTEMPT_RUNNING(nc_));
+  EXPECT_FALSE(NODE_CONNECTION_OWNS_CONNECTION(nc_, sc));
+  EXPECT_EQ(NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc_), nullptr);
+
+  // the replacing connection is created as usual
+  const auto replacement = Own(StartInbound());
+  EXPECT_TRUE(NODE_CONNECTION_OWNS_CONNECTION(nc_, Object(replacement)));
+  EXPECT_EQ(NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc_), Object(replacement));
+}
+
+TEST_F(NodeConnectionSimopenTest, DetachingAnEstablishedConnectionLetsTheNextOneBeReportedAgain) {
+  StartOutbound();
+  EXPECT_TRUE(NODE_CONNECTION_ON_HANDSHAKE_COMPLETE(nc_));
+  EXPECT_FALSE(NODE_CONNECTION_ON_HANDSHAKE_COMPLETE(nc_));  // reported once
+
+  bool was_established{false};
+  const auto old_connection = Own(NODE_CONNECTION_DETACH_CONNECTION(nc_, &was_established));
+  ASSERT_NE(old_connection, nullptr);
+  EXPECT_TRUE(was_established);  // the application has to be told it disconnected
+  EXPECT_FALSE(NODE_CONNECTION_IS_OUTBOUND_IN_FLIGHT(nc_));
+
+  const auto replacement = Own(StartInbound());
+  EXPECT_TRUE(NODE_CONNECTION_ON_HANDSHAKE_COMPLETE(nc_));  // the new connection is reported afresh
+  EXPECT_EQ(NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc_), Object(replacement));
+}
+
+TEST_F(NodeConnectionSimopenTest, DetachWithoutAConnectionReturnsNothing) {
+  bool was_established{true};
+  EXPECT_EQ(NODE_CONNECTION_DETACH_CONNECTION(nc_, &was_established), nullptr);
+  EXPECT_FALSE(was_established);
+}
+
+TEST_F(NodeConnectionSimopenTest, ClearAttemptAfterAFailedReplacementAllowsANewAttempt) {
+  StartInbound();
+  bool was_established{false};
+  const auto old_connection = Own(NODE_CONNECTION_DETACH_CONNECTION(nc_, &was_established));
+  ASSERT_NE(old_connection, nullptr);
+
+  NODE_CONNECTION_CLEAR_ATTEMPT(nc_);
+  EXPECT_FALSE(NODE_CONNECTION_IS_ATTEMPT_RUNNING(nc_));
+
+  const auto outbound = Own(StartOutbound());
+  EXPECT_TRUE(NODE_CONNECTION_IS_OUTBOUND_IN_FLIGHT(nc_));
+  EXPECT_EQ(NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc_), Object(outbound));
+}
+
+TEST_F(NodeConnectionTest, InboundHandshakeInitiallyFalse) {
+  EXPECT_FALSE(NODE_CONNECTION_IS_INBOUND_HANDSHAKE(nc_));
+}
+
+TEST_F(NodeConnectionTest, InboundHandshakeStartedAndEnded) {
+  NODE_CONNECTION_ON_INBOUND_HANDSHAKE(nc_, true);
+  EXPECT_TRUE(NODE_CONNECTION_IS_INBOUND_HANDSHAKE(nc_));
+
+  NODE_CONNECTION_ON_INBOUND_HANDSHAKE(nc_, false);
+  EXPECT_FALSE(NODE_CONNECTION_IS_INBOUND_HANDSHAKE(nc_));
+}
+
+TEST_F(NodeConnectionTest, OverlappingInboundHandshakesAreCounted) {
+  NODE_CONNECTION_ON_INBOUND_HANDSHAKE(nc_, true);
+  NODE_CONNECTION_ON_INBOUND_HANDSHAKE(nc_, true);
+
+  NODE_CONNECTION_ON_INBOUND_HANDSHAKE(nc_, false);
+  EXPECT_TRUE(NODE_CONNECTION_IS_INBOUND_HANDSHAKE(nc_));
+
+  NODE_CONNECTION_ON_INBOUND_HANDSHAKE(nc_, false);
+  EXPECT_FALSE(NODE_CONNECTION_IS_INBOUND_HANDSHAKE(nc_));
+}
+
+TEST_F(NodeConnectionTest, InboundHandshakeEndWithoutStartDoesNotGoNegative) {
+  NODE_CONNECTION_ON_INBOUND_HANDSHAKE(nc_, false);
+  EXPECT_FALSE(NODE_CONNECTION_IS_INBOUND_HANDSHAKE(nc_));
+
+  NODE_CONNECTION_ON_INBOUND_HANDSHAKE(nc_, true);
+  EXPECT_TRUE(NODE_CONNECTION_IS_INBOUND_HANDSHAKE(nc_));
+}
+
 TEST(NodeConnectionTimerTest, DeleteWithArmedTimerNoCrash) {
   NodeConnectionObject* nc = NodeConnectionCreate("ski", nullptr, NoOpRetryFn);
   ASSERT_NE(nc, nullptr);
@@ -172,13 +400,13 @@ TEST_F(NodeConnectionTest, CancelPairingRetainsConnectionUntilClose) {
   EXPECT_TRUE(NODE_CONNECTION_IS_ATTEMPT_RUNNING(nc_));
   EXPECT_FALSE(NODE_CONNECTION_ON_HANDSHAKE_COMPLETE(nc_));
 
-  NODE_CONNECTION_ON_CONNECTION_CLOSED(nc_);
-  EXPECT_FALSE(NODE_CONNECTION_OWNS_CONNECTION(nc_, connection));
-  EXPECT_TRUE(NodeConnectionIsPairingCancelled(nc_));
-
   WebsocketCreatorObject dummy_wsc{nullptr};
   EXPECT_EQ(NODE_CONNECTION_CLIENT_CONNECT(nc_, &dummy_wsc, "ship_id"), kEebusErrorCommunicationBusy);
   EXPECT_EQ(NODE_CONNECTION_SERVER_CONNECT(nc_, &dummy_wsc, "ship_id"), kEebusErrorCommunicationBusy);
+
+  NODE_CONNECTION_ON_CONNECTION_CLOSED(nc_);
+  EXPECT_FALSE(NODE_CONNECTION_OWNS_CONNECTION(nc_, connection));
+  EXPECT_FALSE(NodeConnectionIsPairingCancelled(nc_));
 }
 
 TEST_F(NodeConnectionTest, CancelPairingWithoutConnectionIsIdempotent) {

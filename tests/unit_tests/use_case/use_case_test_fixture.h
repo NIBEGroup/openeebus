@@ -57,6 +57,7 @@ class UseCaseTestFixture : public ::testing::Test {
   void ExpectSendMessage(const char* expected_json);
   void HandleTick();
   void HandleMessage(const char* msg);
+  EebusError HandleMessageResult(const char* msg);
 
  private:
   static constexpr NetworkManagementFeatureSetType kFeatureSet = kNetworkManagementFeatureSetTypeSmart;

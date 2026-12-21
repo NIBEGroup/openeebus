@@ -75,6 +75,14 @@ static void OnRemoteServicesUpdate(ServiceReaderObject* self, EebusServiceObject
 static void OnShipIdUpdate(ServiceReaderObject* self, const char* ski, const char* ship_id);
 static void OnShipStateUpdate(ServiceReaderObject* self, const char* ski, SmeState state);
 static bool IsWaitingForTrustAllowed(const ServiceReaderObject* self, const char* ski);
+static void OnShipPairingAccepted(
+    ServiceReaderObject* self,
+    const char* trust_ship_id,
+    const char* trust_fingerprint,
+    const char* trust_curve
+);
+static void OnShipPairingEnabled(ServiceReaderObject* self, bool enabled);
+static void OnPeerConnected(ServiceReaderObject* self, const ShipPeerIdentity* peer);
 
 static const ServiceReaderInterface evsrv_methods = {
     .destruct                     = Destruct,
@@ -84,10 +92,13 @@ static const ServiceReaderInterface evsrv_methods = {
     .on_ship_id_update            = OnShipIdUpdate,
     .on_ship_state_update         = OnShipStateUpdate,
     .is_waiting_for_trust_allowed = IsWaitingForTrustAllowed,
+    .on_ship_pairing_accepted     = OnShipPairingAccepted,
+    .on_ship_pairing_enabled      = OnShipPairingEnabled,
+    .on_peer_connected            = OnPeerConnected,
 };
 
 static EebusError EvsrvConstruct(Evsrv* self);
-static EebusError EvsrvStart(Evsrv* self, int32_t port, const char* role, TlsCertificateObject* tls_certificate);
+static EebusError EvsrvStart(Evsrv* self, uint16_t port, const char* role, TlsCertificateObject* tls_certificate);
 static EebusError AddLpc(Evsrv* self, EntityLocalObject* entity_local);
 static EebusError AddLpp(Evsrv* self, EntityLocalObject* entity_local);
 static EebusError AddMpc(Evsrv* self, EntityLocalObject* entity_local);
@@ -223,7 +234,7 @@ static EebusError AddEvseEntity(Evsrv* self, DeviceLocalObject* device_local) {
   return kEebusErrorOk;
 }
 
-static EebusError EvsrvStart(Evsrv* self, int32_t port, const char* role, TlsCertificateObject* tls_certificate) {
+static EebusError EvsrvStart(Evsrv* self, uint16_t port, const char* role, TlsCertificateObject* tls_certificate) {
   if (tls_certificate == NULL) {
     return kEebusErrorInputArgument;
   }
@@ -260,7 +271,7 @@ static EebusError EvsrvStart(Evsrv* self, int32_t port, const char* role, TlsCer
   return kEebusErrorOk;
 }
 
-EvsrvObject* EvsrvOpen(int32_t port, const char* role, TlsCertificateObject* tls_certificate) {
+EvsrvObject* EvsrvOpen(uint16_t port, const char* role, TlsCertificateObject* tls_certificate) {
   Evsrv* const evsrv = (Evsrv*)EEBUS_MALLOC(sizeof(Evsrv));
   if (evsrv == NULL) {
     return NULL;
@@ -348,6 +359,29 @@ void OnShipStateUpdate(ServiceReaderObject* self, const char* ski, SmeState stat
   UNUSED(self);
 
   printf("Ship state update for SKI %s: %d\n", ski, state);
+}
+
+static void OnShipPairingAccepted(
+    ServiceReaderObject* self,
+    const char* trust_ship_id,
+    const char* trust_fingerprint,
+    const char* trust_curve
+) {
+  UNUSED(self);
+  UNUSED(trust_fingerprint);
+  UNUSED(trust_curve);
+  printf("SHIP pairing accepted for %s\n", trust_ship_id);
+}
+
+static void OnShipPairingEnabled(ServiceReaderObject* self, bool enabled) {
+  UNUSED(self);
+  printf("SHIP pairing %s\n", enabled ? "enabled" : "disabled");
+}
+
+static void OnPeerConnected(ServiceReaderObject* self, const ShipPeerIdentity* peer) {
+  UNUSED(self);
+  UNUSED(peer);
+  printf("SHIP peer connected\n");
 }
 
 bool IsWaitingForTrustAllowed(const ServiceReaderObject* self, const char* ski) {

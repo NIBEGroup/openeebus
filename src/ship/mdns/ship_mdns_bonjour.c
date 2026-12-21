@@ -155,7 +155,7 @@ struct Mdns {
   const char* ski;
   EebusDeviceInfo* device_info;
   const char* service_name;
-  int port;
+  uint16_t port;
   bool autoaccept;
 
   OnMdnsEntriesFoundCallback on_entries_found_cb;
@@ -229,7 +229,7 @@ static void MdnsConstruct(
     const char* ski,
     const EebusDeviceInfo* device_info,
     const char* service_name,
-    int port,
+    uint16_t port,
     OnMdnsEntriesFoundCallback cb,
     void* ctx
 );
@@ -313,7 +313,7 @@ void MdnsConstruct(
     const char* ski,
     const EebusDeviceInfo* device_info,
     const char* service_name,
-    int port,
+    uint16_t port,
     OnMdnsEntriesFoundCallback cb,
     void* ctx
 ) {
@@ -354,7 +354,7 @@ ShipMdnsObject* ShipMdnsCreate(
     const char* ski,
     const EebusDeviceInfo* device_info,
     const char* service_name,
-    int port,
+    uint16_t port,
     OnMdnsEntriesFoundCallback cb,
     void* ctx
 ) {
@@ -1374,7 +1374,7 @@ static EebusError Start(ShipMdnsObject* self) {
     return kEebusErrorInit;
   }
 
-  mdns->thread = EebusThreadCreate(MdnsBrowserLoop, mdns, 4096);
+  mdns->thread = EebusThreadCreate(MdnsBrowserLoop, mdns, 4096, "MdnsBrowse");
   if (mdns->thread == NULL) {
     MDNS_DEBUG_PRINTF("EebusThreadCreate() failed\n");
     DeregisterService(self);

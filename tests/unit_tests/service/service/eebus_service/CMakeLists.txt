@@ -26,6 +26,7 @@ target_sources(
 
   # Mocks sources
   ${MOCKS_SOURCES_PATH}/ship/ship_node/ship_node_mock.cpp
+  ${MOCKS_SOURCES_PATH}/ship/ship_pairing/ship_pairing_mock.cpp
   ${MOCKS_SOURCES_PATH}/ship/tls_certificate/tls_certificate_mock.cpp
   ${MOCKS_SOURCES_PATH}/service/api/service_reader_mock.cpp
   ${MOCKS_SOURCES_PATH}/spine/device/device_local_mock.cpp

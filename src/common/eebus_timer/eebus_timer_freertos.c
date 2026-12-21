@@ -20,13 +20,12 @@
 
 #include <stdbool.h>
 
-#include "freertos/FreeRTOS.h"
-#include "freertos/timers.h"
-
 #include "src/common/api/eebus_timer_interface.h"
 #include "src/common/eebus_errors.h"
 #include "src/common/eebus_malloc.h"
 #include "src/common/eebus_timer/eebus_timer.h"
+#include "src/common/freertos/freertos.h"
+#include "src/common/freertos/timers.h"
 
 typedef struct EebusTimer EebusTimer;
 

@@ -42,7 +42,6 @@ struct EebusService {
   const TlsCertificateObject* tls_certificate;
   ServiceReaderObject* service_reader;
   bool is_pairing_possible;
-  char* ship_qr_code_string;
 };
 
 #define EEBUS_SERVICE(obj) ((EebusService*)(obj))

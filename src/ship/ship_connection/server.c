@@ -194,28 +194,45 @@ void SmeProtHandshakeStateServerInit(ShipConnection* self) {
 }
 
 EebusError SmeProtHandshakeStateSendAgreementMessage(ShipConnection* self, uint8_t major, uint8_t minor) {
+  // clang-format off
   const MessageProtocolHandshake sme_prot_hs_send = {
-      .handshake_type = kProtocolHandshakeTypeSelect,
-      .version = {
-          .major = major,
-          .minor = minor,
+      .handshake_type = &(ProtocolHandshakeType){kProtocolHandshakeTypeSelect},
+      .version        = &(Version){
+          .major = &major,
+          .minor = &minor
       },
-
-      .formats = {
-          .format      = {kMessageProtocolFormatTypeUTF8},
+      .formats = &(MessageProtocolFormats){
+          .format      = (MessageProtocolFormatType*[]){&(MessageProtocolFormatType){kMessageProtocolFormatTypeUTF8}},
           .format_size = 1,
       },
   };
+  // clang-format on
 
   return ShipConnectionSerializeAndSendMessage(self, &sme_prot_hs_send, kSmeProtocolHandshake);
 }
 
+static bool HandshakeTypeMatch(const ProtocolHandshakeType* field, ProtocolHandshakeType expected) {
+  return (field != NULL) && (*field == expected);
+}
+
+static bool VersionFieldIsLessEqual(const uint8_t* field, uint8_t max) {
+  return (field != NULL) && (*field <= max);
+}
+
 bool SmeProtHandshakeStateAgreeOnProtocolVersion(
-    const MessageProtocolHandshake* sme_prot_hs, uint8_t* agreed_major, uint8_t* agreed_minor) {
-  if ((sme_prot_hs->version.major <= SHIP_PROTOCOL_MAX_SUPPORTED_MAJOR_VERSION)
-      && (sme_prot_hs->version.minor <= SHIP_PROTOCOL_MAX_SUPPORTED_MINOR_VERSION)) {
-    *agreed_major = sme_prot_hs->version.major;
-    *agreed_minor = sme_prot_hs->version.minor;
+    const MessageProtocolHandshake* sme_prot_hs,
+    uint8_t* agreed_major,
+    uint8_t* agreed_minor
+) {
+  const Version* const version = sme_prot_hs->version;
+  if (version == NULL) {
+    return false;
+  }
+
+  if (VersionFieldIsLessEqual(version->major, SHIP_PROTOCOL_MAX_SUPPORTED_MAJOR_VERSION)
+      && VersionFieldIsLessEqual(version->minor, SHIP_PROTOCOL_MAX_SUPPORTED_MINOR_VERSION)) {
+    *agreed_major = *version->major;
+    *agreed_minor = *version->minor;
     return true;
   }
 
@@ -229,6 +246,11 @@ void SmeProtHandshakeStateServerListenProposal(ShipConnection* self) {
   }
 
   ShipMessageDeserializeObject* const deserialize = ShipMessageDeserializeCreate(&self->msg);
+  MessageBufferRelease(&self->msg);
+  if (deserialize == NULL) {
+    SmeProtHandshakeStateAbort(self, kMessageProtocolHandshakeErrorTypeUnexpectedMessage);
+    return;
+  }
 
   const MsgValueType msg_value_type = SHIP_MESSAGE_DESERIALIZE_GET_VALUE_TYPE(deserialize);
   const MessageProtocolHandshake* const msg_value
@@ -237,9 +259,8 @@ void SmeProtHandshakeStateServerListenProposal(ShipConnection* self) {
   if ((msg_value_type == kSmeProtocolHandshake) && (msg_value != NULL)) {
     EEBUS_TIMER_STOP(self->wait_for_ready_timer);
 
-    if (msg_value->handshake_type != kProtocolHandshakeTypeAnnounceMax) {
+    if (!HandshakeTypeMatch(msg_value->handshake_type, kProtocolHandshakeTypeAnnounceMax)) {
       ShipMessageDeserializeDelete(deserialize);
-      MessageBufferRelease(&self->msg);
       SmeProtHandshakeStateAbort(self, kMessageProtocolHandshakeErrorTypeUnexpectedMessage);
       return;
     }
@@ -249,14 +270,12 @@ void SmeProtHandshakeStateServerListenProposal(ShipConnection* self) {
 
     if (!SmeProtHandshakeStateAgreeOnProtocolVersion(msg_value, &agreed_version_major, &agreed_version_minor)) {
       ShipMessageDeserializeDelete(deserialize);
-      MessageBufferRelease(&self->msg);
       SmeProtHandshakeStateAbort(self, kMessageProtocolHandshakeErrorTypeSelectionMismatch);
       return;
     }
 
     if (SmeProtHandshakeStateSendAgreementMessage(self, agreed_version_major, agreed_version_minor) != kEebusErrorOk) {
       ShipMessageDeserializeDelete(deserialize);
-      MessageBufferRelease(&self->msg);
       ShipConnectionCloseWithError(self, "Error serializing protocol handshake ship message");
       return;
     }
@@ -268,7 +287,6 @@ void SmeProtHandshakeStateServerListenProposal(ShipConnection* self) {
   }
 
   ShipMessageDeserializeDelete(deserialize);
-  MessageBufferRelease(&self->msg);
 }
 
 void SmeProtHandshakeStateServerListenConfirm(ShipConnection* self) {
@@ -278,16 +296,20 @@ void SmeProtHandshakeStateServerListenConfirm(ShipConnection* self) {
   }
 
   ShipMessageDeserializeObject* const deserialize = ShipMessageDeserializeCreate(&self->msg);
+  MessageBufferRelease(&self->msg);
+  if (deserialize == NULL) {
+    SmeProtHandshakeStateAbort(self, kMessageProtocolHandshakeErrorTypeSelectionMismatch);
+    return;
+  }
 
   const MsgValueType msg_value_type = SHIP_MESSAGE_DESERIALIZE_GET_VALUE_TYPE(deserialize);
   const MessageProtocolHandshake* const sme_prot_hs
       = (MessageProtocolHandshake*)SHIP_MESSAGE_DESERIALIZE_GET_VALUE(deserialize);
 
   if ((msg_value_type == kSmeProtocolHandshake) && (sme_prot_hs != NULL)) {
-    if (sme_prot_hs->handshake_type != kProtocolHandshakeTypeSelect) {
+    if (!HandshakeTypeMatch(sme_prot_hs->handshake_type, kProtocolHandshakeTypeSelect)) {
       SHIP_CONNECTION_DEBUG_PRINTF("Invalid protocol handshake response: kProtocolHandshakeTypeSelect\n");
       ShipMessageDeserializeDelete(deserialize);
-      MessageBufferRelease(&self->msg);
       SmeProtHandshakeStateAbort(self, kMessageProtocolHandshakeErrorTypeSelectionMismatch);
       return;
     }
@@ -299,5 +321,4 @@ void SmeProtHandshakeStateServerListenConfirm(ShipConnection* self) {
   }
 
   ShipMessageDeserializeDelete(deserialize);
-  MessageBufferRelease(&self->msg);
 }

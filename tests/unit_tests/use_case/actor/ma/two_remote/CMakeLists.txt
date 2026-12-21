@@ -23,7 +23,6 @@ target_sources(
   ${EEBUS_DATE_TIME_SOURCES}
   ${EEBUS_DATA_SOURCES}
   ${MAIN_PROJ_SOURCES_PATH}/common/eebus_device_info.c
-  ${MAIN_PROJ_SOURCES_PATH}/common/json_impl_cjson.c
   ${MAIN_PROJ_SOURCES_PATH}/common/message_buffer.c
   ${MAIN_PROJ_SOURCES_PATH}/common/eebus_math/eebus_math.c
   ${MAIN_PROJ_SOURCES_PATH}/common/eebus_mutex/eebus_mutex.c
@@ -140,7 +139,6 @@ target_link_libraries(
   ${TEST_NAME}
   PRIVATE
   ${PROJECT_LINK_LIBRARIES}
-  cjson
 )
 
 add_test(

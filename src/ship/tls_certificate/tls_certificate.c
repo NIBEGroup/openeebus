@@ -141,32 +141,17 @@ bool CheckSki(const X509* cert, const char* ski) {
     return false;
   }
 
-  const int32_t loc = X509_get_ext_by_NID(cert, NID_subject_key_identifier, -1);
-  if (loc < 0) {
+  // The decoded extension is a copy owned by the caller; it holds the key identifier bytes without the DER header
+  ASN1_OCTET_STRING* const ski_asn1 = X509_get_ext_d2i(cert, NID_subject_key_identifier, NULL, NULL);
+  if (ski_asn1 == NULL) {
     return false;
   }
 
-  X509_EXTENSION* const ext = X509_get_ext(cert, loc);
-  if (ext == NULL) {
-    return false;
-  }
+  const uint8_t* const ski_bytes = ASN1_STRING_get0_data(ski_asn1);
+  const int32_t ski_len          = ASN1_STRING_length(ski_asn1);
 
-  ASN1_OCTET_STRING* const value = X509_EXTENSION_get_data(ext);
-  if (value == NULL) {
-    return false;
-  }
-
-  const uint8_t* const asn1_string = ASN1_STRING_get0_data(value);
-  const int32_t asn1_string_len    = ASN1_STRING_length(value);
-
-  if ((asn1_string == NULL) || (asn1_string_len < 2)) {
-    return false;
-  }
-
-  // asn1_string[0] - type = 4 (Octet String)
-  // asn1_string[1] - length = 20 (Actual number of bytes in value)
-  // asn1_string[2] - Start value bytes
-  const char* const ski_stored = StringWithHex(&asn1_string[2], asn1_string_len - 2);
+  const char* const ski_stored = ((ski_bytes != NULL) && (ski_len > 0)) ? StringWithHex(ski_bytes, ski_len) : NULL;
+  ASN1_OCTET_STRING_free(ski_asn1);
   if (ski_stored == NULL) {
     return false;
   }
@@ -367,8 +352,8 @@ const char* TlsCertificateGetCurveName(const uint8_t* cert, size_t cert_size) {
   // SubjectPublicKeyInfo, which for a named curve is the curve's own OID. Doing
   // it this way avoids the key handling APIs, whose spelling of a curve differs
   // between OpenSSL versions (secp256r1 is "prime256v1" to OpenSSL).
-  X509_PUBKEY* const pub_key = X509_get_X509_PUBKEY(x509_cert);
-  X509_ALGOR* alg            = NULL;
+  const X509_PUBKEY* const pub_key = X509_get_X509_PUBKEY(x509_cert);
+  X509_ALGOR* alg                  = NULL;
   if ((pub_key == NULL) || (X509_PUBKEY_get0_param(NULL, NULL, NULL, &alg, pub_key) != 1)) {
     X509_free(x509_cert);
     return NULL;

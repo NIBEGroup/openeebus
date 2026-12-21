@@ -40,7 +40,8 @@ class FeatureLocalGMockInterface : public FeatureGMockInterface {
   virtual EebusError TryApproveWrite(FeatureLocalObject* self, const char* ski, MsgCounterType msg_cnt)      = 0;
   virtual EebusError DenyWrite(FeatureLocalObject* self, const char* ski, MsgCounterType msg_cnt, const ErrorType* err)
       = 0;
-  virtual void CleanRemoteDeviceCaches(FeatureLocalObject* self, const DeviceAddressType* remote_addr) = 0;
+  virtual void CleanRemoteDeviceCaches(FeatureLocalObject* self, const DeviceAddressType* remote_addr, const char* ski)
+      = 0;
   virtual void* DataCopy(const FeatureLocalObject* self, FunctionType function_type)                   = 0;
   virtual EebusError UpdateData(
       FeatureLocalObject* self,
@@ -101,7 +102,7 @@ class FeatureLocalGMock : public FeatureLocalGMockInterface {
   MOCK_METHOD3(SetWriteExpiryCallback, void(FeatureLocalObject*, PendingWriteRequestExpiredCb, void*));
   MOCK_METHOD3(TryApproveWrite, EebusError(FeatureLocalObject*, const char*, MsgCounterType));
   MOCK_METHOD4(DenyWrite, EebusError(FeatureLocalObject*, const char*, MsgCounterType, const ErrorType*));
-  MOCK_METHOD2(CleanRemoteDeviceCaches, void(FeatureLocalObject*, const DeviceAddressType*));
+  MOCK_METHOD3(CleanRemoteDeviceCaches, void(FeatureLocalObject*, const DeviceAddressType*, const char*));
   MOCK_METHOD2(DataCopy, void*(const FeatureLocalObject*, FunctionType));
   MOCK_METHOD5(
       UpdateData,

@@ -127,6 +127,46 @@ INSTANTIATE_TEST_SUITE_P(
             .cmd_classifier = ValuePtrCreate<CommandClassifierType>(kCommandClassifierTypeReply),
         },
         DatagramDeserializeTestInput{
+            .description = "Test datagram header no entity in address source"sv,
+            .msg =
+                R"({"datagram": [
+                  {"header": [
+                    {"specificationVersion": "1.1.1"},
+                    {"addressSource": [{"feature": 0}]},
+                    {"addressDestination": [{"entity": [0]}, {"feature": 0}]},
+                    {"msgCounter": 6},
+                    {"cmdClassifier": "reply"}
+                  ]},
+                  {"payload": []}
+                ]})"sv,
+            .is_valid       = false,
+            .spec_version   = "1.1.1",
+            .src_addr       = FEATURE_ADDRESS_TEST_DATA(nullptr, {}, 0),
+            .dest_addr      = FEATURE_ADDRESS_TEST_DATA(nullptr, {0}, 0),
+            .msg_cnt        = ValuePtrCreate<uint64_t>(6),
+            .cmd_classifier = ValuePtrCreate<CommandClassifierType>(kCommandClassifierTypeReply),
+        },
+        DatagramDeserializeTestInput{
+            .description = "Test datagram header no feature in address source"sv,
+            .msg =
+                R"({"datagram": [
+                  {"header": [
+                    {"specificationVersion": "1.1.1"},
+                    {"addressSource": [{"entity": [0]}]},
+                    {"addressDestination": [{"entity": [0]}, {"feature": 0}]},
+                    {"msgCounter": 7},
+                    {"cmdClassifier": "reply"}
+                  ]},
+                  {"payload": []}
+                ]})"sv,
+            .is_valid       = false,
+            .spec_version   = "1.1.1",
+            .src_addr       = ValuePtrCreate<FeatureAddressTestData>(nullptr, std::vector<uint32_t>({0}), nullptr),
+            .dest_addr      = FEATURE_ADDRESS_TEST_DATA(nullptr, {0}, 0),
+            .msg_cnt        = ValuePtrCreate<uint64_t>(7),
+            .cmd_classifier = ValuePtrCreate<CommandClassifierType>(kCommandClassifierTypeReply),
+        },
+        DatagramDeserializeTestInput{
             .description = "Test datagram header no address destination"sv,
             .msg =
                 R"({"datagram": [

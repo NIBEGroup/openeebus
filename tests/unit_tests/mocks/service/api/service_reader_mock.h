@@ -39,6 +39,14 @@ class ServiceReaderGMockInterface {
   virtual void OnShipIdUpdate(ServiceReaderObject* self, const char* ski, const char* shipd_id) = 0;
   virtual void OnShipStateUpdate(ServiceReaderObject* self, const char* ski, SmeState state)    = 0;
   virtual bool IsWaitingForTrustAllowed(const ServiceReaderObject* self, const char* ski)       = 0;
+  virtual void OnShipPairingAccepted(
+      ServiceReaderObject* self,
+      const char* trust_ship_id,
+      const char* trust_fingerprint,
+      const char* trust_curve
+  )                                                                                     = 0;
+  virtual void OnShipPairingEnabled(ServiceReaderObject* self, bool enabled)            = 0;
+  virtual void OnPeerConnected(ServiceReaderObject* self, const ShipPeerIdentity* peer) = 0;
 };
 
 class ServiceReaderGMock : public ServiceReaderGMockInterface {
@@ -51,6 +59,9 @@ class ServiceReaderGMock : public ServiceReaderGMockInterface {
   MOCK_METHOD3(OnShipIdUpdate, void(ServiceReaderObject*, const char*, const char*));
   MOCK_METHOD3(OnShipStateUpdate, void(ServiceReaderObject*, const char*, SmeState));
   MOCK_METHOD2(IsWaitingForTrustAllowed, bool(const ServiceReaderObject*, const char*));
+  MOCK_METHOD4(OnShipPairingAccepted, void(ServiceReaderObject*, const char*, const char*, const char*));
+  MOCK_METHOD2(OnShipPairingEnabled, void(ServiceReaderObject*, bool));
+  MOCK_METHOD2(OnPeerConnected, void(ServiceReaderObject*, const ShipPeerIdentity*));
 };
 
 typedef struct ServiceReaderMock {

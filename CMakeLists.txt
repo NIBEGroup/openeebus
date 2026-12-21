@@ -20,8 +20,14 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(OPTION_ASAN "Enable AddressSanitizer" OFF)
 option(OPTION_MDNS_USE_AVAHI_CLIENT "Enable mDNS avahi-client implementation" OFF)
-option(OPTION_OPENEEBUS_TESTS "Enable openeebus tests to be built with the project" ON)
+option(OPTION_OPENEEBUS_TESTS "Enable openeebus tests to be built with the project" OFF)
 option(OPTION_INTEGRATION_TESTS "Enable pytest-based integration tests" OFF)
+
+# SHIP WebSocket/HTTP transport backend: LIBWEBSOCKETS (default) or NATIVE_WEBSOCKETS.
+# Its default lives in src/ship/websocket/websocket_sources.cmake (included
+# below via sources.cmake); the check here only needs to know, before that
+# point, whether to skip finding libwebsockets - `-DOPTION_WEBSOCKET_BACKEND=`
+# on the command line is already visible via DEFINED at this point either way.
 
 set(PROJECT_COMPILE_OPTIONS "")
 
@@ -106,29 +112,33 @@ if(WIN32)
     endif()
 endif()
 
-# Find dependencies - use pkg-config on Linux/macOS, find_package on Windows (vcpkg)
-if(NOT WIN32)
-  find_package(PkgConfig REQUIRED)
-endif()
+# Find dependencies - use pkg-config on Linux/macOS, find_package on Windows (vcpkg). The PkgConfig package is only
+# looked for where pkg_check_modules() is called: for libwebsockets and for the Avahi client library.
 
-# libwebsockets Library
-if(WIN32)
-  find_package(libwebsockets CONFIG REQUIRED)
-  # Pick the correct libwebsockets target depending on how it was built
-  if(TARGET websockets_shared)
-    set(LIBWEBSOCKETS_TARGET websockets_shared)
-  elseif(TARGET websockets)
-    set(LIBWEBSOCKETS_TARGET websockets)
-  elseif(TARGET libwebsockets::websockets_shared)
-    set(LIBWEBSOCKETS_TARGET libwebsockets::websockets_shared)
-  elseif(TARGET libwebsockets::websockets)
-    set(LIBWEBSOCKETS_TARGET libwebsockets::websockets)
+# libwebsockets Library - only needed for the LIBWEBSOCKETS SHIP transport
+# backend (see src/ship/websocket/websocket_sources.cmake, included via
+# sources.cmake below, for OPTION_WEBSOCKET_BACKEND). The NATIVE_WEBSOCKETS backend talks
+# to lwIP/mbedTLS directly and needs no third-party networking library here.
+if(NOT DEFINED OPTION_WEBSOCKET_BACKEND OR OPTION_WEBSOCKET_BACKEND STREQUAL "LIBWEBSOCKETS")
+  if(WIN32)
+    find_package(libwebsockets CONFIG REQUIRED)
+    # Pick the correct libwebsockets target depending on how it was built
+    if(TARGET websockets_shared)
+      set(LIBWEBSOCKETS_TARGET websockets_shared)
+    elseif(TARGET websockets)
+      set(LIBWEBSOCKETS_TARGET websockets)
+    elseif(TARGET libwebsockets::websockets_shared)
+      set(LIBWEBSOCKETS_TARGET libwebsockets::websockets_shared)
+    elseif(TARGET libwebsockets::websockets)
+      set(LIBWEBSOCKETS_TARGET libwebsockets::websockets)
+    else()
+      message(FATAL_ERROR "libwebsockets found, but no known CMake target exists (websockets/websockets_shared).")
+    endif()
   else()
-    message(FATAL_ERROR "libwebsockets found, but no known CMake target exists (websockets/websockets_shared).")
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(LIBWEBSOCKETS REQUIRED IMPORTED_TARGET libwebsockets)
+    set(LIBWEBSOCKETS_TARGET PkgConfig::LIBWEBSOCKETS)
   endif()
-else()
-  pkg_check_modules(LIBWEBSOCKETS REQUIRED IMPORTED_TARGET libwebsockets)
-  set(LIBWEBSOCKETS_TARGET PkgConfig::LIBWEBSOCKETS)
 endif()
 
 find_package(OpenSSL REQUIRED)
@@ -141,15 +151,6 @@ elseif(WIN32)
   set(OPEN_SSL_LIBRARIES ${OPEN_SSL_LIBRARIES} OpenSSL::Crypto)
 else()
   set(OPEN_SSL_LIBRARIES ${OPEN_SSL_LIBRARIES} crypto)
-endif()
-
-# cJSON Library
-if(WIN32)
-  find_package(cJSON REQUIRED)
-  set(CJSON_LINK_TARGET cjson)
-else()
-  pkg_check_modules(CJSON REQUIRED IMPORTED_TARGET libcjson)
-  set(CJSON_LINK_TARGET PkgConfig::CJSON)
 endif()
 
 set(EXECUTABLE_OUTPUT_PATH ${PROJECT_BINARY_DIR})
@@ -166,6 +167,21 @@ target_sources(
     ${SOURCES}
     ${HEADERS}
 )
+
+if(OPTION_WEBSOCKET_BACKEND STREQUAL "NATIVE_WEBSOCKETS")
+  # The application can tell which sockets the native backend was built with by these
+  if(OPTION_NATIVE_SOCKET STREQUAL "POSIX")
+    target_compile_definitions(${PROJECT_NAME} PUBLIC EEBUS_NATIVE_SOCKET_POSIX)
+  elseif(OPTION_NATIVE_SOCKET STREQUAL "WINSOCK")
+    target_compile_definitions(${PROJECT_NAME} PUBLIC EEBUS_NATIVE_SOCKET_WINSOCK)
+    target_link_libraries(${PROJECT_NAME} PUBLIC ws2_32)
+  endif()
+
+  # The TLS code of OpenSSL is in libssl, which only libcrypto is linked for otherwise
+  if(OPTION_NATIVE_TLS STREQUAL "OPENSSL")
+    set(OPEN_SSL_LIBRARIES ${OPEN_SSL_LIBRARIES} OpenSSL::SSL)
+  endif()
+endif()
 
 # Add Windows-specific applink.c to have the OPENSSL_Applink() available (required for OpenSSL on Windows)
 if(WIN32)
@@ -220,6 +236,7 @@ elseif(APPLE)
 else()
   if (OPTION_MDNS_USE_AVAHI_CLIENT)
     # Linux uses Avahi client library
+    find_package(PkgConfig REQUIRED)
     pkg_check_modules(AVAHI REQUIRED IMPORTED_TARGET avahi-client)
     set(DNS_SD_LIB PkgConfig::AVAHI)
   else()
@@ -236,7 +253,6 @@ target_link_libraries(
   ${PROJECT_NAME}
   PRIVATE
     ${THREAD_LIBRARY}
-    ${CJSON_LINK_TARGET}
     ${LIBWEBSOCKETS_TARGET}
     ${LIBWEBSOCKETS_DEP_LIBS}
     ${DNS_SD_LIB}

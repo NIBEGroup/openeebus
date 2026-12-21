@@ -75,7 +75,7 @@ struct ShipPairing {
   EebusTimerObject* reactivation_timer;
 
   /** Checks availability of the current devZ before reactivating addCu, section 4.3 */
-  ShipPairingMessageExchangeAvailableCallback message_exchange_available_cb;
+  ShipPairingMessageExchangeStatusCallback message_exchange_status_cb;
   void* message_exchange_ctx;
 
   /** Told when this evaluator becomes able, or unable, to accept a request */

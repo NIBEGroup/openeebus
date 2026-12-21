@@ -133,8 +133,8 @@ extern const EebusDataInterface eebus_data_sequence_methods;
  * @defgroup EebusDataSequenceMethods EEBUS Data Sequence implementation inherited by EEBUS Data Container
  * @{
  */
-EebusError EebusDataSequenceFromJsonObjectItem(const EebusDataCfg* cfg, void* base_addr, const JsonObject* json_obj);
-EebusError EebusDataSequenceToJsonObjectItem(const EebusDataCfg* cfg, const void* base_addr, JsonObject** json_obj);
+EebusError EebusDataSequenceParseJsonItem(const EebusDataCfg* cfg, void* base_addr, const char* s, const char** end);
+size_t EebusDataSequencePrintJsonItem(const EebusDataCfg* cfg, const void* base_addr, char* s, size_t s_size);
 EebusError EebusDataSequenceWrite(const EebusDataCfg* cfg, void* base_addr, const void* src_base_addr);
 bool EebusDataSequenceCompare(
     const EebusDataCfg* a_cfg, const void* a_base_addr, const EebusDataCfg* b_cfg, const void* b_base_addr);

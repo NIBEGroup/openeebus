@@ -19,6 +19,8 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+
 struct StringNCompareParams {
   const char* a;
   const char* b;
@@ -117,3 +119,132 @@ INSTANTIATE_TEST_SUITE_P(
         StringBufferEqualsIgnoreCaseParams{"", 0, nullptr, false}
     )
 );
+TEST(StringCompareIgnoreCaseTest, OrdersLikeStrcasecmpAndIgnoresCase) {
+  EXPECT_EQ(StringCompareIgnoreCase("abc", "ABC"), 0);
+  EXPECT_EQ(StringCompareIgnoreCase("3b4b48a1", "3B4B48A1"), 0);
+  EXPECT_LT(StringCompareIgnoreCase("3b4b", "40c6"), 0);
+  EXPECT_GT(StringCompareIgnoreCase("40C6", "3b4b"), 0);
+  EXPECT_LT(StringCompareIgnoreCase("ab", "abc"), 0);
+  EXPECT_GT(StringCompareIgnoreCase("abc", "ab"), 0);
+  EXPECT_LT(StringCompareIgnoreCase("", "a"), 0);
+}
+
+TEST(StringCompareIgnoreCaseTest, NullSortsFirst) {
+  EXPECT_EQ(StringCompareIgnoreCase(nullptr, nullptr), 0);
+  EXPECT_LT(StringCompareIgnoreCase(nullptr, "a"), 0);
+  EXPECT_GT(StringCompareIgnoreCase("a", nullptr), 0);
+}
+
+TEST(StringNEqualsIgnoreCaseTest, IgnoresTheCaseOfAsciiLettersOnly) {
+  EXPECT_TRUE(StringNEqualsIgnoreCase("AbC-1", "aBc-1", 5));
+  EXPECT_TRUE(StringNEqualsIgnoreCase("a", "b", 0));
+  EXPECT_FALSE(StringNEqualsIgnoreCase("abc", "abd", 3));
+
+  // Only n bytes count
+  EXPECT_TRUE(StringNEqualsIgnoreCase("abcX", "ABCY", 3));
+
+  // '[' and '{', '@' and '`' are 0x20 apart like a letter and its capital, but they are no letters
+  EXPECT_FALSE(StringNEqualsIgnoreCase("[", "{", 1));
+  EXPECT_FALSE(StringNEqualsIgnoreCase("@", "`", 1));
+}
+
+TEST(StringNEqualsIgnoreCaseTest, ComparesOtherBytesAsTheyAre) {
+  // C3 89 is a capital E with an acute accent in UTF-8, C3 A9 the small one: not folded in the "C" locale
+  EXPECT_TRUE(StringNEqualsIgnoreCase("\xC3\xA9", "\xC3\xA9", 2));
+  EXPECT_FALSE(StringNEqualsIgnoreCase("\xC3\x89", "\xC3\xA9", 2));
+
+  // A NUL byte is a byte like any other
+  const char a[] = {'a', '\0', 'B'};
+  const char b[] = {'A', '\0', 'b'};
+  const char c[] = {'A', '\0', 'c'};
+  EXPECT_TRUE(StringNEqualsIgnoreCase(a, b, 3));
+  EXPECT_FALSE(StringNEqualsIgnoreCase(a, c, 3));
+}
+
+TEST(StringNEqualsIgnoreCaseTest, NullIsNeverEqual) {
+  EXPECT_FALSE(StringNEqualsIgnoreCase(nullptr, "a", 1));
+  EXPECT_FALSE(StringNEqualsIgnoreCase("a", nullptr, 1));
+  EXPECT_FALSE(StringNEqualsIgnoreCase(nullptr, nullptr, 0));
+}
+
+namespace {
+
+// The list is modified by the function, so every call gets its own copy
+bool ListHasToken(const char* list, const char* token) {
+  std::string copy{list};
+  return StringListHasTokenIgnoreCase(copy.data(), ", \t", token);
+}
+
+}  // namespace
+
+TEST(StringListHasTokenIgnoreCaseTest, FindsAnItemOfTheList) {
+  EXPECT_TRUE(ListHasToken("Upgrade", "Upgrade"));
+  EXPECT_TRUE(ListHasToken("keep-alive, Upgrade", "Upgrade"));
+  EXPECT_TRUE(ListHasToken("keep-alive,Upgrade", "keep-alive"));
+  EXPECT_TRUE(ListHasToken("a \t b,\tc", "c"));
+}
+
+TEST(StringListHasTokenIgnoreCaseTest, IgnoresTheCase) {
+  EXPECT_TRUE(ListHasToken("keep-alive, UPGRADE", "upgrade"));
+  EXPECT_TRUE(ListHasToken("Ship", "sHIP"));
+}
+
+TEST(StringListHasTokenIgnoreCaseTest, ComparesWholeItems) {
+  EXPECT_FALSE(ListHasToken("shipx", "ship"));
+  EXPECT_FALSE(ListHasToken("xship", "ship"));
+  EXPECT_FALSE(ListHasToken("ship-v2, chat", "ship"));
+  EXPECT_FALSE(ListHasToken("chat", "ship"));
+}
+
+TEST(StringListHasTokenIgnoreCaseTest, EmptyListHasNoItem) {
+  EXPECT_FALSE(ListHasToken("", "ship"));
+  EXPECT_FALSE(ListHasToken(" ,\t, ", "ship"));
+}
+
+TEST(StringListHasTokenIgnoreCaseTest, UsesTheGivenDelimiters) {
+  std::string list{"a;b c"};
+  EXPECT_TRUE(StringListHasTokenIgnoreCase(list.data(), ";", "b c"));
+
+  list = "a;b c";
+  EXPECT_FALSE(StringListHasTokenIgnoreCase(list.data(), ";", "c"));
+}
+
+TEST(StringToUint16Test, ConvertsDecimalNumbersOfTheRange) {
+  uint16_t n = 1;
+  EXPECT_TRUE(StringToUint16("0", &n));
+  EXPECT_EQ(n, 0);
+  EXPECT_TRUE(StringToUint16("4712", &n));
+  EXPECT_EQ(n, 4712);
+  EXPECT_TRUE(StringToUint16("65535", &n));
+  EXPECT_EQ(n, 65535);
+  EXPECT_TRUE(StringToUint16("007", &n));
+  EXPECT_EQ(n, 7);
+}
+
+TEST(StringToUint16Test, RejectsValuesOutOfTheRange) {
+  uint16_t n = 42;
+  EXPECT_FALSE(StringToUint16("65536", &n));
+  EXPECT_FALSE(StringToUint16("4294967296", &n));
+  EXPECT_FALSE(StringToUint16("99999999999999999999999", &n));
+  EXPECT_EQ(n, 42);
+}
+
+TEST(StringToUint16Test, RejectsWhatIsNotOneDecimalNumber) {
+  uint16_t n = 42;
+  EXPECT_FALSE(StringToUint16(nullptr, &n));
+  EXPECT_FALSE(StringToUint16("", &n));
+  EXPECT_FALSE(StringToUint16("abc", &n));
+  EXPECT_FALSE(StringToUint16("80abc", &n));
+  EXPECT_FALSE(StringToUint16("80 ", &n));
+  EXPECT_FALSE(StringToUint16(" 80", &n));
+  EXPECT_FALSE(StringToUint16("+80", &n));
+  EXPECT_FALSE(StringToUint16("-1", &n));
+  EXPECT_FALSE(StringToUint16("0x50", &n));
+  EXPECT_FALSE(StringToUint16("8.0", &n));
+  EXPECT_EQ(n, 42);
+}
+
+TEST(StringToUint16Test, OutCanBeNullToOnlyValidate) {
+  EXPECT_TRUE(StringToUint16("80", nullptr));
+  EXPECT_FALSE(StringToUint16("80x", nullptr));
+}

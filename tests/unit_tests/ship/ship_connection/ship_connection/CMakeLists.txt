@@ -11,15 +11,21 @@ if(WIN32)
   set_property(TARGET ${TEST_NAME} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 endif()
 
+include(${MAIN_PROJ_SOURCES_PATH}/common/eebus_date_time/eebus_date_time_sources.cmake)
+include(${MAIN_PROJ_SOURCES_PATH}/common/eebus_data/eebus_data_sources.cmake)
+
 target_sources(
   ${TEST_NAME}
   PRIVATE
   ${GTEST_SOURCES}
 
   # Main project sources
-  ${MAIN_PROJ_SOURCES_PATH}/common/json_impl_cjson.c
   ${MAIN_PROJ_SOURCES_PATH}/common/message_buffer.c
   ${MAIN_PROJ_SOURCES_PATH}/common/eebus_mutex/eebus_mutex.c
+  ${MAIN_PROJ_SOURCES_PATH}/ship/model/ship_message.c
+  ${MAIN_PROJ_SOURCES_PATH}/ship/model/ship_data_payload.c
+  ${EEBUS_DATE_TIME_SOURCES}
+  ${EEBUS_DATA_SOURCES}
   ${MAIN_PROJ_SOURCES_PATH}/common/eebus_queue/eebus_queue.c
   ${MAIN_PROJ_SOURCES_PATH}/common/eebus_thread/eebus_thread.c
   ${MAIN_PROJ_SOURCES_PATH}/common/string_util.c
@@ -90,7 +96,6 @@ target_link_libraries(
   ${TEST_NAME}
   PRIVATE
   ${PROJECT_LINK_LIBRARIES}
-  cjson
 )
 
 add_test(

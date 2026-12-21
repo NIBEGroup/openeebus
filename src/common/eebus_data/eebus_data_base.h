@@ -35,13 +35,11 @@ void* EebusDataBaseCreateEmpty(const EebusDataCfg* cfg, void* base_addr);
 
 void* EebusDataBaseParse(const EebusDataCfg* cfg, const char* s);
 
+EebusError EebusDataBaseParseJsonItem(const EebusDataCfg* cfg, void* base_addr, const char* s, const char** end);
+
+EebusError EebusDataBaseParseJson(const EebusDataCfg* cfg, void* base_addr, const char* s, bool is_root);
+
 char* EebusDataBasePrintUnformatted(const EebusDataCfg* cfg, const void* base_addr);
-
-EebusError EebusDataBaseFromJsonObject(
-    const EebusDataCfg* cfg, void* base_addr, const JsonObject* json_obj, bool is_root);
-
-EebusError EebusDataBaseToJsonObject(
-    const EebusDataCfg* cfg, const void* base_addr, JsonObject* json_obj, bool is_root);
 
 EebusError EebusDataBaseCopy(const EebusDataCfg* cfg, const void* base_addr, void* dst_base_addr);
 

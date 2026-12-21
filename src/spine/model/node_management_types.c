@@ -114,6 +114,59 @@ void NodeManagementDetailedDiscoveryFeatureInformationDelete(
   EEBUS_DATA_DELETE(cfg, &feature_info);
 }
 
+bool NodeManagementDetailedDiscoveryEntityInformationIsValid(
+    const NodeManagementDetailedDiscoveryEntityInformationType* entity_info
+) {
+  if ((entity_info == NULL) || (entity_info->description == NULL) || (entity_info->description->entity_type == NULL)) {
+    return false;
+  }
+
+  return EntityAddressIsValid(entity_info->description->entity_address);
+}
+
+bool NodeManagementDetailedDiscoveryFeatureInformationIsValid(
+    const NodeManagementDetailedDiscoveryFeatureInformationType* feature_info
+) {
+  if ((feature_info == NULL) || (feature_info->description == NULL)) {
+    return false;
+  }
+
+  const NetworkManagementFeatureDescriptionDataType* const description = feature_info->description;
+  if ((description->feature_type == NULL) || (description->role == NULL)) {
+    return false;
+  }
+
+  return FeatureAddressIsValid(description->feature_address);
+}
+
+bool NodeManagementDetailedDiscoveryDataIsValid(const NodeManagementDetailedDiscoveryDataType* discovery_data) {
+  if (discovery_data == NULL) {
+    return false;
+  }
+
+  if ((discovery_data->entity_information_size > 0) && (discovery_data->entity_information == NULL)) {
+    return false;
+  }
+
+  for (size_t i = 0; i < discovery_data->entity_information_size; ++i) {
+    if (!NodeManagementDetailedDiscoveryEntityInformationIsValid(discovery_data->entity_information[i])) {
+      return false;
+    }
+  }
+
+  if ((discovery_data->feature_information_size > 0) && (discovery_data->feature_information == NULL)) {
+    return false;
+  }
+
+  for (size_t i = 0; i < discovery_data->feature_information_size; ++i) {
+    if (!NodeManagementDetailedDiscoveryFeatureInformationIsValid(discovery_data->feature_information[i])) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 NodeManagementDetailedDiscoveryDataType* NodeManagementDetailedDiscoveryDataCreate(
     const SpecificationVersionDataType* spec_versions,
     size_t spec_versions_size

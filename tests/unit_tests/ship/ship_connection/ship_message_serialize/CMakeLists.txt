@@ -11,27 +11,24 @@ if(WIN32)
   set_property(TARGET ${TEST_NAME} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 endif()
 
+include(${MAIN_PROJ_SOURCES_PATH}/common/eebus_date_time/eebus_date_time_sources.cmake)
+include(${MAIN_PROJ_SOURCES_PATH}/common/eebus_data/eebus_data_sources.cmake)
+
 target_sources(
   ${TEST_NAME}
   PRIVATE
   ${GTEST_SOURCES}
 
   # Main project sources
-  ${MAIN_PROJ_SOURCES_PATH}/common/json_impl_cjson.c
   ${MAIN_PROJ_SOURCES_PATH}/common/string_util.c
   ${MAIN_PROJ_SOURCES_PATH}/common/message_buffer.c
+  ${MAIN_PROJ_SOURCES_PATH}/ship/model/ship_data_payload.c
+  ${MAIN_PROJ_SOURCES_PATH}/ship/model/ship_message.c
   ${MAIN_PROJ_SOURCES_PATH}/ship/ship_connection/ship_message_serialize.c
+  ${EEBUS_DATE_TIME_SOURCES}
+  ${EEBUS_DATA_SOURCES}
 
-  data_serialize_test.cpp
-  sme_close_serialize_test.cpp
-  sme_connection_access_methods_request_serialize_test.cpp
-  sme_connection_access_methods_serialize_test.cpp
-  sme_connection_pin_error_serialize_test.cpp
-  sme_connection_pin_input_serialize_test.cpp
-  sme_connection_pin_state_serialize_test.cpp
-  sme_hello_serialize_test.cpp
-  sme_protocol_handshake_serialize_test.cpp
-  sme_protocol_handshake_error_serialize_test.cpp
+  ship_message_serialize_test.cpp
 )
 
 target_include_directories(
@@ -62,7 +59,6 @@ target_link_libraries(
   ${TEST_NAME}
   PRIVATE
   ${PROJECT_LINK_LIBRARIES}
-  cjson
 )
 
 add_test(

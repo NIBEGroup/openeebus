@@ -14,6 +14,8 @@ the corresponding adjustments an integrator must make in their own code.
 | 5 | Rename `MaMpcListener.on_remote_entity_connect/disconnect` → `on_remote_mu_added/removed` |
 | 6 | Pass fourth `listener` argument (or `NULL`) to `MuMpcUseCaseCreate` |
 | 7 | Add `entity_addr` parameter to `CemOhpcfListener.on_announce/on_state_report/on_clear_process` |
+| 8 | Generate pairing QR payloads in the application instead of calling `EEBUS_SERVICE_GET_QR_CODE_STRING` |
+| 9 | Implement the required SHIP pairing and peer connection virtual methods |
 
 ---
 
@@ -283,3 +285,23 @@ EebusError CemOhpcfReadSmartData(
 3. Update `CemOhpcfScheduleOptionalPowerConsumption` call sites to pass
    `ResultMessageCallback cb` and `void* ctx` (or `NULL, NULL`).
 
+
+## 8. Service QR payload generation removed
+
+`EebusServiceInterface.get_qr_code_string` and `EEBUS_SERVICE_GET_QR_CODE_STRING`
+have been removed. The service no longer generates or caches a QR payload during
+construction. Applications that expose QR codes should format the payload using the active
+service identity and certificate, together with their provisioned pairing secret.
+
+---
+
+## 9. Service reader — required SHIP virtual methods
+
+Implementations of the service reader interface must provide
+`on_ship_pairing_accepted`, `on_ship_pairing_enabled`, and `on_peer_connected`.
+In `on_ship_pairing_accepted`, create or update the trust-store entry for
+`trust_ship_id` with the supplied `trust_fingerprint` (and associated curve),
+and untrust the peer trusted by any previous SHIP pairing request. The service
+reports this event. The integrator is responsible for updating its trust store.
+The `on_ship_pairing_enabled` and `on_peer_connected` methods may have empty
+bodies if the application does not need to act on those events.

@@ -74,6 +74,20 @@ bool EntityAddressCompare(const EntityAddressType* addr_a, const EntityAddressTy
   return EEBUS_DATA_COMPARE(cfg, &addr_a, cfg, &addr_b);
 }
 
+bool EntityAddressIsValid(const EntityAddressType* addr) {
+  if ((addr == NULL) || (addr->entity == NULL) || (addr->entity_size == 0)) {
+    return false;
+  }
+
+  for (size_t i = 0; i < addr->entity_size; ++i) {
+    if (addr->entity[i] == NULL) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 bool EntityAddressMatchIds(const EntityAddressType* self, const uint32_t* const* entity_ids, size_t entity_ids_size) {
   if ((self == NULL) || (self->entity == NULL) || (self->entity_size == 0)) {
     return false;

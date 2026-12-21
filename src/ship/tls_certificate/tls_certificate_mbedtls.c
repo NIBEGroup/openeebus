@@ -39,6 +39,7 @@
 
 #include "src/common/array_util.h"
 #include "src/common/debug.h"
+#include "src/common/eebus_arguments.h"
 #include "src/common/eebus_errors.h"
 #include "src/common/eebus_malloc.h"
 #include "src/common/string_util.h"
@@ -266,6 +267,40 @@ EebusError ParseX509Certificate(TlsCertificate* self, const char* cert_buf, size
   return ok ? kEebusErrorOk : kEebusErrorInit;
 }
 
+/**
+ * @brief Converts a PEM private key to DER.
+ * @param pem_buf Null-terminated PEM private key
+ * @param pem_buf_size Size of the PEM data including the terminating null
+ * @param[out] der_buf Buffer that receives the DER data at its end
+ * @param der_buf_size Size of the DER buffer
+ * @return Size of the DER data, or 0 on failure
+ */
+static int32_t PemPrivateKeyToDer(const char* pem_buf, size_t pem_buf_size, uint8_t* der_buf, size_t der_buf_size) {
+  mbedtls_pk_context pk;
+  mbedtls_pk_init(&pk);
+
+#if MBEDTLS_VERSION_MAJOR >= 4
+  // mbedTLS 4.x dropped the RNG arguments (PSA provides RNG)
+  int ret = mbedtls_pk_parse_key(&pk, (const unsigned char*)pem_buf, pem_buf_size, NULL, 0);
+#else
+  int ret = mbedtls_pk_parse_key(&pk, (const unsigned char*)pem_buf, pem_buf_size, NULL, 0, NULL, NULL);
+#endif
+  if (ret != 0) {
+    TLS_CERTIFICATE_MBEDTLS_DEBUG_PRINTF("mbedtls_pk_parse_key failed: -0x%04X\n", -ret);
+    mbedtls_pk_free(&pk);
+    return 0;
+  }
+
+  ret = mbedtls_pk_write_key_der(&pk, der_buf, der_buf_size);
+  if (ret <= 0) {
+    TLS_CERTIFICATE_MBEDTLS_DEBUG_PRINTF("mbedtls_pk_write_key_der failed\n");
+  }
+
+  // The parsed key is not needed any more: only its DER copy is kept
+  mbedtls_pk_free(&pk);
+  return (ret > 0) ? ret : 0;
+}
+
 EebusError ParseX509PrivateKey(TlsCertificate* self, const char* key_buf, size_t key_buf_size) {
   if (!CryptoInit()) {
     return kEebusErrorInit;
@@ -279,37 +314,22 @@ EebusError ParseX509PrivateKey(TlsCertificate* self, const char* key_buf, size_t
   memcpy(pem_buf, key_buf, key_buf_size);
   pem_buf[key_buf_size] = '\0';  // Null-terminate
 
-  mbedtls_pk_context pk;
-  mbedtls_pk_init(&pk);
-#if MBEDTLS_VERSION_MAJOR >= 4
-  // mbedTLS 4.x dropped the RNG arguments (PSA provides RNG)
-  int ret = mbedtls_pk_parse_key(&pk, (void*)pem_buf, key_buf_size + 1, NULL, 0);
-#else
-  int ret = mbedtls_pk_parse_key(&pk, (void*)pem_buf, key_buf_size + 1, NULL, 0, NULL, NULL);
-#endif
-  EEBUS_FREE(pem_buf);
-
-  if (ret != 0) {
-    TLS_CERTIFICATE_MBEDTLS_DEBUG_PRINTF("mbedtls_pk_parse_key failed: -0x%04X\n", -ret);
-    return kEebusErrorInit;
-  }
-
-  // DER data is available in pk.raw.p and pk.raw.len
   uint8_t* pkey_buf = EEBUS_MALLOC(PKEY_BUF_SIZE);
   if (pkey_buf == NULL) {
+    EEBUS_FREE(pem_buf);
     return kEebusErrorMemoryAllocate;
   }
 
   memset(pkey_buf, 0, PKEY_BUF_SIZE);
-  self->pkey_size = mbedtls_pk_write_key_der(&pk, pkey_buf, PKEY_BUF_SIZE);
-  if (self->pkey_size == 0) {
-    TLS_CERTIFICATE_MBEDTLS_DEBUG_PRINTF("mbedtls_pk_write_key_der failed\n");
+  const int32_t pkey_size = PemPrivateKeyToDer(pem_buf, key_buf_size + 1, pkey_buf, PKEY_BUF_SIZE);
+  EEBUS_FREE(pem_buf);
+  if (pkey_size == 0) {
     EEBUS_FREE(pkey_buf);
     return kEebusErrorInit;
   }
 
-  const int offset = PKEY_BUF_SIZE - self->pkey_size;
-  self->pkey       = ArrayCopy(pkey_buf + offset, self->pkey_size, sizeof(uint8_t));
+  self->pkey_size = pkey_size;
+  self->pkey      = ArrayCopy(pkey_buf + (PKEY_BUF_SIZE - pkey_size), pkey_size, sizeof(uint8_t));
   EEBUS_FREE(pkey_buf);
   if (self->pkey == NULL) {
     TLS_CERTIFICATE_MBEDTLS_DEBUG_PRINTF("Failed to allocate memory for private key\n");
@@ -320,6 +340,9 @@ EebusError ParseX509PrivateKey(TlsCertificate* self, const char* key_buf, size_t
 }
 
 TlsCertificateObject* TlsCertificateLoadX509KeyPair(const char* cert_file, const char* key_file) {
+  UNUSED(cert_file);
+  UNUSED(key_file);
+
   return NULL;  // Not implemented
 }
 

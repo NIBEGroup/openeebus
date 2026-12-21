@@ -33,11 +33,13 @@
 #include "src/ship/api/http_server_interface.h"
 #include "src/ship/api/ship_node_interface.h"
 #include "src/ship/api/ship_node_reader_interface.h"
+#include "src/ship/api/ship_peer_identity.h"
 #include "src/ship/api/tls_certificate_interface.h"
 #include "src/ship/mdns/ship_mdns.h"
 #include "src/ship/ship_connection/ship_connection.h"
 #include "src/ship/ship_connection/ship_connection_trust.h"
 #include "src/ship/websocket/http_server.h"
+#include "src/ship/websocket/websocket.h"
 #include "src/ship/websocket/websocket_client_creator.h"
 
 /** Stack size of the ship node connection thread in bytes, can be overridden with a compile definition */
@@ -65,7 +67,6 @@ enum ShipNodeQueueMsgType {
   kShipNodeQueueMsgTypeShipRegisterSki,
   kShipNodeQueueMsgTypeShipCancelPairingSki,
   kShipNodeQueueMsgTypeRetryConnectionForSki,
-  kShipNodeQueueMsgTypeDiscardSuperseded,
   kShipNodeQueueMsgTypePromoteFingerprint,
   kShipNodeQueueMsgTypeApprovePendingSki,
   kShipNodeQueueMsgTypeRevokePairingFingerprint,
@@ -113,6 +114,7 @@ ShipNodeRegisterPeerTrust(ShipNode* self, const char* ship_id, const char* finge
 static EebusError
 UnregisterRemoteFingerprintWithShipId(ShipNodeObject* self, const char* ship_id, const char* fingerprint);
 static void ShipNodeUnregisterFingerprint(ShipNode* self, const char* ship_id, const char* fingerprint);
+static EebusError RestoreShipPairingPeer(ShipNodeObject* self, const char* ship_id, const char* fingerprint);
 static ShipPairingObject* GetShipPairing(ShipNodeObject* self);
 static EebusError AnnounceShipPairingRequest(ShipNodeObject* self, const ShipPairingEntry* entry);
 static void ShipNodeOnPairingEntriesFoundCallback(Vector* found_entries, void* ctx);
@@ -139,18 +141,19 @@ static const ShipNodeInterface ship_node_methods = {
         .setup_remote_device              = SetupRemoteDevice,
     },
 
-    .start                              = Start,
-    .stop                               = Stop,
-    .register_remote_ski                = RegisterRemoteSki,
-    .unregister_remote_ski              = UnregisterRemoteSki,
-    .cancel_pairing_with_ski            = CancelPairingWithSki,
-    .approve_pending_handshake_with_ski = ApprovePendingHandshakeWithSki,
-    .get_pending_waiting_ms_with_ski    = GetPendingWaitingMsWithSki,
-    .register_remote_fingerprint        = RegisterRemoteFingerprint,
-    .get_ship_pairing                   = GetShipPairing,
-    .announce_ship_pairing_request      = AnnounceShipPairingRequest,
-    .register_remote_fingerprint_with_ship_id = RegisterRemoteFingerprintWithShipId,
+    .start                                      = Start,
+    .stop                                       = Stop,
+    .register_remote_ski                        = RegisterRemoteSki,
+    .unregister_remote_ski                      = UnregisterRemoteSki,
+    .cancel_pairing_with_ski                    = CancelPairingWithSki,
+    .approve_pending_handshake_with_ski         = ApprovePendingHandshakeWithSki,
+    .get_pending_waiting_ms_with_ski            = GetPendingWaitingMsWithSki,
+    .register_remote_fingerprint                = RegisterRemoteFingerprint,
+    .get_ship_pairing                           = GetShipPairing,
+    .announce_ship_pairing_request              = AnnounceShipPairingRequest,
+    .register_remote_fingerprint_with_ship_id   = RegisterRemoteFingerprintWithShipId,
     .unregister_remote_fingerprint_with_ship_id = UnregisterRemoteFingerprintWithShipId,
+    .restore_ship_pairing_peer                  = RestoreShipPairingPeer,
 };
 
 static void ShipNodeConstruct(
@@ -159,7 +162,7 @@ static void ShipNodeConstruct(
     const char* role,
     const EebusDeviceInfo* device_info,
     const char* service_name,
-    int port,
+    uint16_t port,
     const TlsCertificateObject* tsl_certificate,
     ShipNodeReaderObject* ship_node_reader,
     ServiceDetails* local_service_details,
@@ -173,19 +176,13 @@ static bool ShipNodeFindServiceForPeer(ShipNode* self, NodeConnectionObject* nc,
 static void ShipNodeConnectToPendingSki(ShipNode* self, const char* ski);
 static void ShipNodeConnectToAllPendingSkis(ShipNode* self);
 static void* ShipNodeConnectionLoop(void* ctx);
-static int ShipNodeDecideSimopen(
-    ShipNode* sn,
-    NodeConnectionObject* nc,
-    const char* ski,
-    WebsocketCreatorObject* websocket_creator,
-    ShipConnectionObject** discard
-);
+static int
+ShipNodeDecideSimopen(ShipNode* sn, NodeConnectionObject* nc, const char* ski, ShipConnectionObject** replaced);
 static int ShipNodeDecideIncomingConnection(
     ShipNode* sn,
     NodeConnectionObject* nc,
     const char* ski,
     WebsocketCreatorObject* websocket_creator,
-    ShipConnectionObject** discard,
     ShipConnectionObject** replaced,
     bool* replaced_established
 );
@@ -274,11 +271,17 @@ ShipNodeIsUnknownPeerRefused(ShipNode* sn, const NodeConnectionObject* nc, bool 
          && !INFO_PROVIDER_IS_WAITING_FOR_TRUST_ALLOWED(sn, ski);
 }
 
+// Copies the fingerprint of the certificate that the connecting peer presented into buf, see
+// HTTP_SERVER_GET_PEER_FINGERPRINT(). Returns buf, or NULL if the server does not know the fingerprint.
+static const char* ShipNodeGetPeerFingerprint(const ShipNode* sn, const char* ski, char* buf, size_t buf_size) {
+  return HTTP_SERVER_GET_PEER_FINGERPRINT(sn->http_server, ski, buf, buf_size) ? buf : NULL;
+}
+
 // Decides at the certificate of the peer, in the middle of the TLS handshake, whether to refuse it, so that the rest of
 // the handshake is not spent on it. The SKI is not yet proven to belong to the peer, so only refusals are taken here,
 // never an acceptance, and none that changes more than the yield count: an unknown peer, and the yield of a
 // simultaneous open (the same decision as in ShipNodeDecideSimopen(), which counts it the same way). The rest, like
-// superseding our own client, waits for ShipNodeDecideIncomingConnection()
+// replacing our own client, waits for ShipNodeDecideIncomingConnection()
 static bool ShipNodeIsPeerRefusedEarly(ShipNode* sn, const char* ski) {
   if (sn->cancel) {
     return true;
@@ -286,7 +289,8 @@ static bool ShipNodeIsPeerRefusedEarly(ShipNode* sn, const char* ski) {
 
   EEBUS_MUTEX_LOCK(sn->mutex);
 
-  const char* const peer_fingerprint = HttpServerGetPeerFingerprint(sn->http_server);
+  char fingerprint_buf[HTTP_SERVER_PEER_FINGERPRINT_SIZE];
+  const char* const peer_fingerprint = ShipNodeGetPeerFingerprint(sn, ski, fingerprint_buf, sizeof(fingerprint_buf));
 
   NodeConnectionObject* nc = NODE_CONNECTION_CONTAINER_FIND_WITH_SKI(sn->connections, ski);
   if (nc == NULL) {
@@ -335,7 +339,7 @@ void ShipNodeConstruct(
     const char* role,
     const EebusDeviceInfo* device_info,
     const char* service_name,
-    int port,
+    uint16_t port,
     const TlsCertificateObject* tsl_certificate,
     ShipNodeReaderObject* ship_node_reader,
     ServiceDetails* local_service_details,
@@ -367,7 +371,11 @@ void ShipNodeConstruct(
   self->ship_pairing = ShipPairingCreate(local_service_details->ship_id, tsl_certificate);
   if (self->ship_pairing != NULL) {
     SHIP_PAIRING_SET_ENABLED_CALLBACK(self->ship_pairing, ShipNodeOnPairingEnabledCallback, self);
-    ShipPairingSetMessageExchangeAvailableCallback(self->ship_pairing, ShipNodeIsPairingMessageExchangeAvailable, self);
+    SHIP_PAIRING_SET_MESSAGE_EXCHANGE_STATUS_CALLBACK(
+        self->ship_pairing,
+        ShipNodeIsPairingMessageExchangeAvailable,
+        self
+    );
   }
 
   self->http_server = HttpServerCreate(port, tsl_certificate, ShipNodeOnWebsocketServerEvent, self);
@@ -386,7 +394,7 @@ ShipNodeObject* ShipNodeCreate(
     const char* role,
     const EebusDeviceInfo* device_info,
     const char* service_name,
-    int port,
+    uint16_t port,
     const TlsCertificateObject* tls_certificate,
     ShipNodeReaderObject* ship_node_reader,
     ServiceDetails* local_service_details,
@@ -549,42 +557,25 @@ void CloseShipConnection(ShipNode* self, ShipConnectionObject* sc, bool had_erro
   }
 
   // Scan by pointer identity — never dereferences sc, safe even for dangling
-  // pointers from a double-close event on a superseded connection.
+  // pointers from a double-close event on a replaced connection.
   EEBUS_MUTEX_LOCK(self->mutex);
 
   char* ski                = NULL;
   uint32_t retry_delay     = 0;
   bool discard             = false;
-  bool is_superseded       = false;
-  bool pairing_cancelled   = false;
   NodeConnectionObject* nc = NODE_CONNECTION_CONTAINER_FIND_WITH_SHIP_CONNECTION(self->connections, sc);
   if (nc != NULL) {
-    if (NODE_CONNECTION_IS_SUPERSEDED(nc, sc)) {
-      // The outbound connection replaced by an inbound one (simultaneous open):
-      // the node connection's attempt/retry state now belongs to the new one.
-      NODE_CONNECTION_RELEASE_SUPERSEDED(nc, sc);
-      is_superseded = true;
-    } else {
-      pairing_cancelled = NodeConnectionIsPairingCancelled(nc);
-      discard           = NODE_CONNECTION(nc)->provisional && !NODE_CONNECTION(nc)->is_trusted;
-      ski               = StringCopy(NODE_CONNECTION_GET_SKI(nc));
-      retry_delay       = NODE_CONNECTION_ON_CONNECTION_CLOSED(nc);
-      if (discard) {
-        NODE_CONNECTION_CONTAINER_REMOVE_WITH_SKI(self->connections, NODE_CONNECTION_GET_SKI(nc));
-      } else if (!self->cancel && !pairing_cancelled && (retry_delay > 0)) {
-        NODE_CONNECTION_SCHEDULE_RETRY(nc, retry_delay);
-      }
+    discard     = NODE_CONNECTION(nc)->provisional && !NODE_CONNECTION(nc)->is_trusted;
+    ski         = StringCopy(NODE_CONNECTION_GET_SKI(nc));
+    retry_delay = NODE_CONNECTION_ON_CONNECTION_CLOSED(nc);
+    if (discard) {
+      NODE_CONNECTION_CONTAINER_REMOVE_WITH_SKI(self->connections, NODE_CONNECTION_GET_SKI(nc));
+    } else if (!self->cancel && (retry_delay > 0)) {
+      NODE_CONNECTION_SCHEDULE_RETRY(nc, retry_delay);
     }
   }
 
   EEBUS_MUTEX_UNLOCK(self->mutex);
-
-  if (is_superseded) {
-    SHIP_NODE_DEBUG_PRINTF("[SHIP-SIMOPEN] %s(), superseded connection closed\n", __func__);
-    SHIP_CONNECTION_STOP(sc);
-    ShipConnectionDelete(sc);
-    return;
-  }
 
   if (nc != NULL) {
     SHIP_CONNECTION_STOP(sc);
@@ -592,11 +583,7 @@ void CloseShipConnection(ShipNode* self, ShipConnectionObject* sc, bool had_erro
     SHIP_NODE_READER_ON_REMOTE_SKI_DISCONNECTED(self->ship_node_reader, ski);
     ShipConnectionDelete(sc);
 
-    if (pairing_cancelled && (ski != NULL)) {
-      EEBUS_MUTEX_LOCK(self->mutex);
-      NODE_CONNECTION_CONTAINER_REMOVE_WITH_SKI(self->connections, ski);
-      EEBUS_MUTEX_UNLOCK(self->mutex);
-    } else if (!self->cancel && !discard && (retry_delay == 0) && (ski != NULL)) {
+    if (!self->cancel && !discard && (retry_delay == 0) && (ski != NULL)) {
       ShipNodeConnectToPendingSki(self, ski);
     }
   }
@@ -677,11 +664,26 @@ void HandleShipStateUpdate(InfoProviderObject* self, const char* ski, SmeState s
   if (state == kDataExchange) {
     bool just_completed            = false;
     bool current_pairing_connected = false;
+    ShipPeerIdentity peer          = {0};
+
     EEBUS_MUTEX_LOCK(sn->mutex);
     NodeConnectionObject* nc = NODE_CONNECTION_CONTAINER_FIND_WITH_SKI(sn->connections, ski);
-    if (nc != NULL) {
+    ShipConnectionObject* sc = (nc != NULL) ? NODE_CONNECTION(nc)->connection : NULL;
+    // A state update keyed by SKI can arrive from a superseded connection.
+    if ((sc != NULL) && (SHIP_CONNECTION_GET_SHIP_STATE(sc, NULL) == kDataExchange)) {
       just_completed            = NODE_CONNECTION_ON_HANDSHAKE_COMPLETE(nc);
       current_pairing_connected = just_completed && ShipNodeIsCurrentPairingPeer(sn, NODE_CONNECTION(nc));
+      if (just_completed) {
+        peer.ship_id = StringCopy(NODE_CONNECTION(nc)->ship_id);
+        const WebsocketPeerIdentity* identity
+            = WebsocketGetStoredPeerIdentity(SHIP_CONNECTION_GET_WEBSOCKET_CONNECTION(sc));
+        if (identity != NULL) {
+          peer.ski = StringCopy(identity->ski);
+          if (current_pairing_connected && ShipNodeFingerprintMatches(identity->fingerprint, sn->remote_fingerprint)) {
+            peer.pairing_fingerprint = StringCopy(identity->fingerprint);
+          }
+        }
+      }
     }
 
     EEBUS_MUTEX_UNLOCK(sn->mutex);
@@ -693,6 +695,10 @@ void HandleShipStateUpdate(InfoProviderObject* self, const char* ski, SmeState s
 
     if (just_completed) {
       SHIP_NODE_READER_ON_REMOTE_SKI_CONNECTED(sn->ship_node_reader, ski);
+      SHIP_NODE_READER_ON_PEER_CONNECTED(sn->ship_node_reader, &peer);
+      StringDelete((char*)peer.ship_id);
+      StringDelete((char*)peer.ski);
+      StringDelete((char*)peer.pairing_fingerprint);
     }
   }
 }
@@ -732,6 +738,11 @@ EebusError AnnounceShipPairingRequest(ShipNodeObject* self, const ShipPairingEnt
  */
 void ShipNodeOnPairingEnabledCallback(bool enabled, void* ctx) {
   ShipNode* const sn = (ShipNode*)ctx;
+
+  ShipNodeReaderObject* const reader = sn->ship_node_reader;
+  if (reader != NULL) {
+    SHIP_NODE_READER_ON_SHIP_PAIRING_ENABLED(reader, enabled);
+  }
 
   if (sn->mdns == NULL) {
     return;
@@ -933,6 +944,21 @@ EebusError RegisterRemoteFingerprintWithShipId(ShipNodeObject* self, const char*
   return ShipNodeRegisterPeerTrust(SHIP_NODE(self), ship_id, fingerprint, kPeerTrustConfigured);
 }
 
+EebusError RestoreShipPairingPeer(ShipNodeObject* self, const char* ship_id, const char* fingerprint) {
+  ShipNode* const sn = SHIP_NODE(self);
+  if (sn->ship_pairing == NULL) {
+    return kEebusErrorInputArgument;
+  }
+
+  const EebusError err = ShipNodeRegisterPeerTrust(sn, ship_id, fingerprint, kPeerTrustFromPairingRequest);
+  if (err != kEebusErrorOk) {
+    return err;
+  }
+
+  RegisterRemoteFingerprint(self, fingerprint);
+  return kEebusErrorOk;
+}
+
 void RegisterRemoteFingerprint(ShipNodeObject* self, const char* fingerprint) {
   ShipNode* const sn = SHIP_NODE(self);
 
@@ -1086,7 +1112,7 @@ void ShipNodePromoteFingerprint(ShipNode* sn) {
     }
     EEBUS_MUTEX_UNLOCK(sn->mutex);
 
-    if (promote) {
+    if (promote && (SHIP_CONNECTION_GET_SHIP_STATE(sc, NULL) == kSmeHelloStatePendingListen)) {
       ShipConnectionApprovePendingHandshakeWithToken(sc, 0, ShipNodeAcceptPendingTrust, sn);
     }
   }
@@ -1132,12 +1158,9 @@ static void ShipNodeConnectToPendingSkiInternal(ShipNode* self, NodeConnectionOb
     return;
   }
 
+  const char* ski = NODE_CONNECTION_GET_SKI(nc);
   if (NODE_CONNECTION_IS_INBOUND_HANDSHAKE(nc)) {
-    SHIP_NODE_DEBUG_PRINTF(
-        "%s(), not dialling %.8s, its inbound handshake is running\n",
-        __func__,
-        NODE_CONNECTION_GET_SKI(nc)
-    );
+    SHIP_NODE_DEBUG_PRINTF("%s(), not dialling %.8s, its inbound handshake is running\n", __func__, ski);
     return;
   }
 
@@ -1147,7 +1170,7 @@ static void ShipNodeConnectToPendingSkiInternal(ShipNode* self, NodeConnectionOb
   }
 
   NodeConnection* peer = NODE_CONNECTION(nc);
-  if (!SkiMatches(peer->ski, found.ski)) {
+  if (!SkiMatches(ski, found.ski)) {
     // Discovery locates the endpoint. Its SKI is checked against the certificate
     // for bookkeeping; trust still depends on the configured fingerprint.
     NodeConnectionObject* existing = NODE_CONNECTION_CONTAINER_FIND_WITH_SKI(self->connections, found.ski);
@@ -1162,13 +1185,14 @@ static void ShipNodeConnectToPendingSkiInternal(ShipNode* self, NodeConnectionOb
 
     StringDelete((char*)peer->ski);
     peer->ski = ski_copy;
+    ski       = ski_copy;
   }
 
   const char* const uri = MdnsEntryToUri(&found);
   SHIP_NODE_DEBUG_PRINTF("[SHIP] client connecting to %s\n", uri);
 
   WebsocketCreatorObject* wsc
-      = WebsocketClientCreatorCreateWithFingerprint(uri, self->tsl_certificate, peer->ski, peer->expected_fingerprint);
+      = WebsocketClientCreatorCreateWithFingerprint(uri, self->tsl_certificate, ski, peer->expected_fingerprint);
 
   StringDelete((char*)uri);
 
@@ -1216,8 +1240,9 @@ static void ShipNodeApprovePendingHandshake(ShipNode* self, ShipConnectionObject
   EEBUS_MUTEX_UNLOCK(self->mutex);
 
   if (current) {
-    if (ShipConnectionApprovePendingHandshakeWithToken(sc, approval_id, ShipNodeAcceptPendingTrust, self)
-        != kEebusErrorOk) {
+    if ((SHIP_CONNECTION_GET_SHIP_STATE(sc, NULL) != kSmeHelloStatePendingListen)
+        || (ShipConnectionApprovePendingHandshakeWithToken(sc, approval_id, ShipNodeAcceptPendingTrust, self)
+            != kEebusErrorOk)) {
       ShipNodeDiscardPendingTrust(self, sc, approval_id);
     }
   }
@@ -1247,8 +1272,6 @@ void* ShipNodeConnectionLoop(void* ctx) {
       ShipNodeCancelPairingSki(SHIP_NODE_OBJECT(sn), queue_msg.ski);
     } else if (queue_msg.type == kShipNodeQueueMsgTypeRetryConnectionForSki) {
       ShipNodeConnectToPendingSki(sn, queue_msg.ski);
-    } else if (queue_msg.type == kShipNodeQueueMsgTypeDiscardSuperseded) {
-      CloseShipConnection(sn, queue_msg.ship_connection, queue_msg.had_error);
     } else if (queue_msg.type == kShipNodeQueueMsgTypePromoteFingerprint) {
       ShipNodePromoteFingerprint(sn);
     } else if (queue_msg.type == kShipNodeQueueMsgTypeApprovePendingSki) {
@@ -1296,15 +1319,19 @@ static int ShipNodeReplaceConnection(
 
   EEBUS_MUTEX_LOCK(sn->mutex);
   NodeConnectionObject* const nc = NODE_CONNECTION_CONTAINER_FIND_WITH_SKI(sn->connections, ski);
-  const bool created
-      = (nc != NULL) && !sn->cancel
-        && (NODE_CONNECTION_SERVER_CONNECT(nc, websocket_creator, sn->local_service_details->ship_id) == kEebusErrorOk);
-  if (!created && (nc != NULL)) {
+  bool is_connect_started        = false;
+  if ((nc != NULL) && !sn->cancel) {
+    if (NODE_CONNECTION_SERVER_CONNECT(nc, websocket_creator, sn->local_service_details->ship_id) == kEebusErrorOk) {
+      is_connect_started = true;
+    }
+  }
+
+  if (!is_connect_started && (nc != NULL)) {
     NODE_CONNECTION_CLEAR_ATTEMPT(nc);
   }
   EEBUS_MUTEX_UNLOCK(sn->mutex);
 
-  if (!created) {
+  if (!is_connect_started) {
     SHIP_NODE_DEBUG_PRINTF("%s(), replacing the connection failed\n", __func__);
     return -1;
   }
@@ -1312,21 +1339,17 @@ static int ShipNodeReplaceConnection(
   return 0;
 }
 
-// Simultaneous open: an inbound connection arrives from a SKI to which our own
-// outbound (client) connection is still in flight. Must be called with the mutex
-// held. SHIP 12.2.2: the node with the bigger SKI keeps the most recent
-// connection, so it takes the server role and supersedes its own client; the
-// smaller one yields (refuses the inbound connection, its outbound attempt is
-// then accepted by the peer) - but only once, see NODE_CONNECTION_SHOULD_YIELD().
-// Returns 0 if the inbound connection was accepted (*discard is then the
-// superseded client connection, to be discarded after unlocking), -1 otherwise.
-int ShipNodeDecideSimopen(
-    ShipNode* sn,
-    NodeConnectionObject* nc,
-    const char* ski,
-    WebsocketCreatorObject* websocket_creator,
-    ShipConnectionObject** discard
-) {
+// Result of ShipNodeDecideIncomingConnection(): the inbound connection was accepted, but a running connection must be
+// torn down first
+enum { kShipNodeIncomingReplace = 1 };
+
+// Simultaneous open: an inbound connection arrives from a SKI to which our own outbound (client) connection is still
+// in flight. SHIP 12.2.2: the node with the bigger SKI takes the server role and replaces its client, the smaller one
+// refuses the inbound connection, but only once (NODE_CONNECTION_SHOULD_YIELD()). Must be called with the mutex held.
+// Returns kShipNodeIncomingReplace if the inbound connection was accepted: *replaced is then the client connection,
+// which the caller stops before it creates the server connection, so that the callbacks of the old one cannot reach
+// the new one (they identify the peer by its SKI only). Returns -1 if it was refused.
+int ShipNodeDecideSimopen(ShipNode* sn, NodeConnectionObject* nc, const char* ski, ShipConnectionObject** replaced) {
   const char* const local_ski = ServiceDetailsGetSki(sn->local_service_details);
   SHIP_NODE_DEBUG_PRINTF("[SHIP-SIMOPEN] %s(), local ski=%.8s, remote ski=%.8s\n", __func__, local_ski, ski);
 
@@ -1336,8 +1359,7 @@ int ShipNodeDecideSimopen(
   }
 
   if ((cmp < 0) && NODE_CONNECTION_SHOULD_YIELD(nc)) {
-    // Local SKI is lower - yield; our outgoing client connection will be
-    // accepted by the remote side.
+    // Local SKI is lower: yield, the remote side accepts our outgoing client connection
     SHIP_NODE_DEBUG_PRINTF("[SHIP-SIMOPEN] %s(), yield to remote (local SKI < remote SKI)\n", __func__);
     return -1;
   }
@@ -1348,45 +1370,32 @@ int ShipNodeDecideSimopen(
       (cmp > 0) ? "local SKI > remote SKI" : "the peer keeps dialing in, our outbound attempt is not completing"
   );
 
-  ShipConnectionObject* const old_client = NODE_CONNECTION_SUPERSEDE_CLIENT(nc);
-  if (old_client == NULL) {
-    // A previous superseded connection is still being discarded: refuse for now,
-    // the peer retries.
-    SHIP_NODE_DEBUG_PRINTF("%s(), cannot supersede the client connection now\n", __func__);
-    return -1;
-  }
-
-  if (NODE_CONNECTION_SERVER_CONNECT(nc, websocket_creator, sn->local_service_details->ship_id) != kEebusErrorOk) {
-    SHIP_NODE_DEBUG_PRINTF("%s(), creating server ship connection failed\n", __func__);
-    NODE_CONNECTION_RESTORE_SUPERSEDED(nc);
-    return -1;
-  }
-
-  *discard = old_client;
-  return 0;
+  // An outbound connection in flight has not completed its handshake, so the application was not told about it
+  bool was_established = false;
+  *replaced            = NODE_CONNECTION_DETACH_CONNECTION(nc, &was_established);
+  return kShipNodeIncomingReplace;
 }
 
-// Result of ShipNodeDecideIncomingConnection(): the inbound connection was
-// accepted but a running connection must be torn down first (see there).
-enum { kShipNodeIncomingReplace = 1 };
-
+// Decides about an inbound connection from the SKI of nc. Must be called with the mutex held.
+// Returns 0 if it was accepted, -1 if it was refused, kShipNodeIncomingReplace if it was accepted and the running
+// connection has to be replaced: *replaced is then that connection (*replaced_established tells if its handshake was
+// complete) and the caller retires it after unlocking.
 int ShipNodeDecideIncomingConnection(
     ShipNode* sn,
     NodeConnectionObject* nc,
     const char* ski,
     WebsocketCreatorObject* websocket_creator,
-    ShipConnectionObject** discard,
     ShipConnectionObject** replaced,
     bool* replaced_established
 ) {
   if (NODE_CONNECTION_IS_OUTBOUND_IN_FLIGHT(nc)) {
-    return ShipNodeDecideSimopen(sn, nc, ski, websocket_creator, discard);
+    *replaced_established = false;
+    return ShipNodeDecideSimopen(sn, nc, ski, replaced);
   }
 
-  // A connection that we dialed is established, and the peer dials in as well, because both dialed at about the same
-  // time. SHIP 12.2.2 gives the server role to the node with the bigger SKI, so the connection of the smaller-SKI node
-  // as client is the one to keep. If we are the smaller one, ours is the right one: refuse the inbound connection, as
-  // is done while our own is still in flight, but only once, for a peer that has really lost its connection
+  // Both nodes dialed at about the same time and our connection is already established. SHIP 12.2.2 keeps the client
+  // connection of the smaller-SKI node, so if we are the smaller one, refuse the inbound connection as while ours is
+  // still in flight, but only once, for a peer that has really lost its connection
   const char* const local_ski = ServiceDetailsGetSki(sn->local_service_details);
   if (NODE_CONNECTION_IS_OUTBOUND_ESTABLISHED(nc) && (StringCompareIgnoreCase(local_ski, ski) < 0)
       && NODE_CONNECTION_SHOULD_YIELD(nc)) {
@@ -1395,13 +1404,10 @@ int ShipNodeDecideIncomingConnection(
   }
 
   if (NODE_CONNECTION_IS_ATTEMPT_RUNNING(nc)) {
-    // A connection to this SKI is running or established, yet the same (TLS
-    // verified) peer opens a new one: it has lost the old one - typically a cable
-    // pull or a reboot, which leaves a dead connection nobody closed - so the
-    // newest connection wins (SHIP 12.2.2). The old connection cannot be torn
-    // down here (stopping it blocks and notifies the application, both outside
-    // the lock); it is only detached, and the caller replaces it. Until then the
-    // attempt stays marked as running, so nothing else can start.
+    // The same (TLS verified) peer opens a new connection while one to this SKI is running or established: it has lost
+    // the old one (a cable pull or a reboot leaves a dead connection nobody closed), so the newest wins (SHIP 12.2.2).
+    // Stopping the old one blocks and notifies the application, both outside the lock, so it is only detached here and
+    // the caller replaces it. The attempt stays marked as running until then, so nothing else can start.
     SHIP_NODE_DEBUG_PRINTF("[SHIP] %s(), a new connection replaces the running one\n", __func__);
     *replaced = NODE_CONNECTION_DETACH_CONNECTION(nc, replaced_established);
     return kShipNodeIncomingReplace;
@@ -1428,11 +1434,17 @@ int ShipNodeOnWebsocketServerConnectionCallback(const char* ski, WebsocketCreato
   // while the connection loop thread waits for the mutex to drain it).
   EEBUS_MUTEX_LOCK(sn->mutex);
 
-  const char* const peer_fingerprint = HttpServerGetPeerFingerprint(sn->http_server);
+  char fingerprint_buf[HTTP_SERVER_PEER_FINGERPRINT_SIZE];
+  const char* const peer_fingerprint = ShipNodeGetPeerFingerprint(sn, ski, fingerprint_buf, sizeof(fingerprint_buf));
 
   NodeConnectionObject* nc = NODE_CONNECTION_CONTAINER_FIND_WITH_SKI(sn->connections, ski);
   if (nc == NULL) {
     nc = NODE_CONNECTION_CONTAINER_FIND_WITH_FINGERPRINT(sn->connections, peer_fingerprint);
+  }
+
+  if ((nc != NULL) && NodeConnectionIsPairingCancelled(nc)) {
+    EEBUS_MUTEX_UNLOCK(sn->mutex);
+    return -1;
   }
 
   // The stored certificate fingerprint must match even when the SKI is already recognised.
@@ -1502,11 +1514,9 @@ int ShipNodeOnWebsocketServerConnectionCallback(const char* ski, WebsocketCreato
   StringDelete(NODE_CONNECTION(nc)->peer_fingerprint);
   NODE_CONNECTION(nc)->peer_fingerprint = StringCopy(peer_fingerprint);
 
-  ShipConnectionObject* discard  = NULL;
   ShipConnectionObject* replaced = NULL;
   bool replaced_established      = false;
-  const int err
-      = ShipNodeDecideIncomingConnection(sn, nc, ski, websocket_creator, &discard, &replaced, &replaced_established);
+  const int err = ShipNodeDecideIncomingConnection(sn, nc, ski, websocket_creator, &replaced, &replaced_established);
 
   EEBUS_MUTEX_UNLOCK(sn->mutex);
 
@@ -1514,24 +1524,7 @@ int ShipNodeOnWebsocketServerConnectionCallback(const char* ski, WebsocketCreato
     return ShipNodeReplaceConnection(sn, ski, websocket_creator, replaced, replaced_established);
   }
 
-  if (err != 0) {
-    return err;
-  }
-
-  if (discard != NULL) {
-    // Hand the superseded client connection to the connection loop, which stops
-    // and deletes it (CloseShipConnection()).
-    const ShipNodeQueueMessage discard_msg = {
-        .type            = kShipNodeQueueMsgTypeDiscardSuperseded,
-        .ship_connection = discard,
-        .had_error       = false,
-        .ski             = NULL,
-    };
-
-    EEBUS_QUEUE_SEND(sn->msg_queue, &discard_msg, kTimeoutInfinite);
-  }
-
-  return 0;
+  return err;
 }
 
 bool ShipNodeIsClientSupported(ShipNode* self) {
@@ -1558,7 +1551,7 @@ void Start(ShipNodeObject* self) {
 
   SHIP_MDNS_START(sn->mdns);
 
-  sn->connection_thread = EebusThreadCreate(ShipNodeConnectionLoop, sn, EEBUS_SHIP_NODE_STACK_SIZE);
+  sn->connection_thread = EebusThreadCreate(ShipNodeConnectionLoop, sn, EEBUS_SHIP_NODE_STACK_SIZE, "ShipNode");
   if (sn->connection_thread == NULL) {
     SHIP_NODE_DEBUG_PRINTF("%s(), client connection thread creation failed\n", __func__);
   }
@@ -1583,16 +1576,10 @@ void Stop(ShipNodeObject* self) {
   // thread join) to avoid a deadlock with the connection's own close callback.
   for (size_t i = 0; i < NODE_CONNECTION_CONTAINER_GET_SIZE(sn->connections); ++i) {
     EEBUS_MUTEX_LOCK(sn->mutex);
-    NodeConnectionObject* nc         = NODE_CONNECTION_CONTAINER_GET_WITH_INDEX(sn->connections, i);
-    ShipConnectionObject* sc         = NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc);
-    ShipConnectionObject* superseded = NODE_CONNECTION_TAKE_SUPERSEDED(nc);
+    NodeConnectionObject* nc = NODE_CONNECTION_CONTAINER_GET_WITH_INDEX(sn->connections, i);
+    ShipConnectionObject* sc = NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc);
     NODE_CONNECTION_STOP_RETRY_TIMER(nc);
     EEBUS_MUTEX_UNLOCK(sn->mutex);
-
-    if (superseded != NULL) {
-      SHIP_CONNECTION_STOP(superseded);
-      ShipConnectionDelete(superseded);
-    }
 
     if (sc != NULL) {
       SHIP_CONNECTION_STOP(sc);
@@ -1657,9 +1644,15 @@ void ShipNodeUnregisterSki(ShipNodeObject* self, const char* ski) {
   NodeConnectionObject* nc         = NODE_CONNECTION_CONTAINER_FIND_WITH_SKI(sn->connections, ski);
   ShipConnectionObject* sc         = NULL;
   ShipConnectionObject* superseded = NULL;
+
+  const bool current_pairing = (nc != NULL) && ShipNodeIsCurrentPairingPeer(sn, NODE_CONNECTION(nc));
+  if (current_pairing) {
+    StringDelete(sn->remote_fingerprint);
+    sn->remote_fingerprint = NULL;
+  }
+
   if (nc != NULL) {
-    sc         = NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc);
-    superseded = NODE_CONNECTION_TAKE_SUPERSEDED(nc);
+    sc = NODE_CONNECTION_RELEASE_SHIP_CONNECTION(nc);
     NODE_CONNECTION_CONTAINER_REMOVE_WITH_SKI(sn->connections, ski);
   }
 
@@ -1668,6 +1661,10 @@ void ShipNodeUnregisterSki(ShipNodeObject* self, const char* ski) {
   if (superseded != NULL) {
     SHIP_CONNECTION_STOP(superseded);
     ShipConnectionDelete(superseded);
+  }
+
+  if (current_pairing && (sn->ship_pairing != NULL)) {
+    SHIP_PAIRING_ACTIVATE_ADD_CU(sn->ship_pairing);
   }
 
   if (sc != NULL) {
@@ -1712,39 +1709,19 @@ void ShipNodeCancelPairingSki(ShipNodeObject* self, const char* ski) {
   }
 
   EEBUS_MUTEX_LOCK(sn->mutex);
-  NodeConnectionObject* nc         = NODE_CONNECTION_CONTAINER_FIND_WITH_SKI(sn->connections, ski);
-  ShipConnectionObject* sc         = NULL;
-  ShipConnectionObject* superseded = NULL;
-  bool provisional                 = false;
-  if ((nc != NULL) && !NodeConnectionIsPairingCancelled(nc)) {
-    provisional                              = NODE_CONNECTION(nc)->provisional;
-    NODE_CONNECTION(nc)->pending_approval_id = 0;
-    sc                                       = NodeConnectionCancelPairing(nc);
+  NodeConnectionObject* nc = NODE_CONNECTION_CONTAINER_FIND_WITH_SKI(sn->connections, ski);
+  ShipConnectionObject* sc = NULL;
+  if ((nc != NULL) && NODE_CONNECTION(nc)->provisional && !NodeConnectionIsPairingCancelled(nc)) {
+    sc = NodeConnectionCancelPairing(nc);
     if (sc == NULL) {
-      // No connection in flight: remove immediately. The removal must not leave
-      // behind an outbound connection that a simultaneous open replaced.
-      superseded = NODE_CONNECTION_TAKE_SUPERSEDED(nc);
       NODE_CONNECTION_CONTAINER_REMOVE_WITH_SKI(sn->connections, ski);
     }
   }
 
   EEBUS_MUTEX_UNLOCK(sn->mutex);
 
-  if (superseded != NULL) {
-    SHIP_CONNECTION_STOP(superseded);
-    ShipConnectionDelete(superseded);
-  }
-
-  if (sc == NULL) {
-    return;
-  }
-
-  if (provisional) {
+  if (sc != NULL) {
     SHIP_CONNECTION_ABORT_PENDING_HANDSHAKE(sc);
-  } else {
-    // Keep the cancelled peer and its connection until the queued close
-    // callback performs the teardown and reports the disconnect.
-    SHIP_CONNECTION_CLOSE_CONNECTION(sc, true, 0, "pairing cancelled");
   }
 }
 
@@ -1758,8 +1735,8 @@ void ApprovePendingHandshakeWithSki(ShipNodeObject* self, const char* ski) {
   EEBUS_MUTEX_LOCK(sn->mutex);
   NodeConnectionObject* obj = NODE_CONNECTION_CONTAINER_FIND_WITH_SKI(sn->connections, ski);
   NodeConnection* nc        = (obj == NULL) ? NULL : NODE_CONNECTION(obj);
-  if (!sn->cancel && (nc != NULL) && (nc->connection != NULL) && (nc->pending_approval_id == 0)
-      && (sn->next_approval_id != UINT64_MAX)) {
+  if (!sn->cancel && (nc != NULL) && !nc->pairing_cancelled && (nc->connection != NULL)
+      && (nc->pending_approval_id == 0) && (sn->next_approval_id != UINT64_MAX)) {
     queue_msg.ship_connection = nc->connection;
     queue_msg.approval_id = nc->pending_approval_id = ++sn->next_approval_id;
   }

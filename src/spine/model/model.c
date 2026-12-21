@@ -22,6 +22,7 @@
 
 #include "src/common/eebus_assert.h"
 #include "src/common/eebus_data/eebus_data.h"
+#include "src/common/eebus_data/eebus_data_choice.h"
 #include "src/common/eebus_data/eebus_data_util.h"
 #include "src/spine/model/datagram.inc"
 #include "src/spine/model/function_types.h"
@@ -108,7 +109,7 @@ const EebusDataCfg* ModelGetDataCfg(FunctionType function_type) {
     return NULL;
   }
 
-  return &data_choice_data_cfg[function_type];
+  return EebusDataChoiceGetElement(data_choice_data_cfg, function_type);
 }
 
 const EebusDataCfg* ModelGetHeaderCfg(void) {
@@ -121,7 +122,7 @@ const EebusDataCfg* ModelGetDataSelectorsCfg(FunctionType function_type) {
     return NULL;
   }
 
-  return &data_selectors_choice_data_cfg[function_type];
+  return EebusDataChoiceGetElement(data_selectors_choice_data_cfg, function_type);
 }
 
 const EebusDataCfg* ModelGetDataElementsCfg(FunctionType function_type) {
@@ -130,7 +131,7 @@ const EebusDataCfg* ModelGetDataElementsCfg(FunctionType function_type) {
     return NULL;
   }
 
-  return &data_elements_choice_data_cfg[function_type];
+  return EebusDataChoiceGetElement(data_elements_choice_data_cfg, function_type);
 }
 
 const EebusDataCfg* ModelGetDetailedDiscoveryDeviceInfoCfg(void) {
@@ -290,9 +291,9 @@ const EebusDataCfg* ModelGetDataListItemCfgBegin(FunctionType function_type) {
     return NULL;
   }
 
-  const EebusDataCfg* const data_choice_cfg = &data_choice_data_cfg[function_type];
+  const EebusDataCfg* const data_choice_cfg = EebusDataChoiceGetElement(data_choice_data_cfg, function_type);
 
-  if (!EEBUS_DATA_IS_SEQUENCE(data_choice_cfg)) {
+  if ((data_choice_cfg == NULL) || (!EEBUS_DATA_IS_SEQUENCE(data_choice_cfg))) {
     return NULL;
   }
 
@@ -304,9 +305,10 @@ const EebusDataCfg* ModelGetSelectorsCfgBegin(FunctionType function_type) {
     return NULL;
   }
 
-  const EebusDataCfg* selectors_choice_cfg = &data_selectors_choice_data_cfg[function_type];
+  const EebusDataCfg* selectors_choice_cfg = EebusDataChoiceGetElement(data_selectors_choice_data_cfg, function_type);
 
-  if ((!EEBUS_DATA_IS_SEQUENCE(selectors_choice_cfg)) || (selectors_choice_cfg->metadata == NULL)) {
+  if ((selectors_choice_cfg == NULL) || (!EEBUS_DATA_IS_SEQUENCE(selectors_choice_cfg))
+      || (selectors_choice_cfg->metadata == NULL)) {
     return NULL;
   }
 

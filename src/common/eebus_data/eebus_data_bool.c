@@ -19,6 +19,7 @@
  */
 
 #include <stdbool.h>
+#include <string.h>
 
 #include "src/common/api/eebus_data_interface.h"
 #include "src/common/eebus_assert.h"
@@ -26,38 +27,42 @@
 #include "src/common/eebus_data/eebus_data_simple.h"
 #include "src/common/eebus_errors.h"
 #include "src/common/eebus_malloc.h"
+#include "src/common/json/json_parse.h"
 
-static EebusError FromJsonObjectItem(const EebusDataCfg* cfg, void* base_addr, const JsonObject* json_obj);
-static EebusError ToJsonObjectItem(const EebusDataCfg* cfg, const void* base_addr, JsonObject** json_obj);
+static EebusError BoolParseJsonItem(const EebusDataCfg* cfg, void* base_addr, const char* s, const char** end);
+static size_t BoolPrintJsonItem(const EebusDataCfg* cfg, const void* base_addr, char* s, size_t s_size);
 
 const EebusDataInterface eebus_data_bool_methods = {
-    .create_empty          = EebusDataBaseCreateEmpty,
-    .parse                 = EebusDataBaseParse,
-    .print_unformatted     = EebusDataBasePrintUnformatted,
-    .from_json_object_item = FromJsonObjectItem,
-    .from_json_object      = EebusDataBaseFromJsonObject,
-    .to_json_object_item   = ToJsonObjectItem,
-    .to_json_object        = EebusDataBaseToJsonObject,
-    .copy                  = EebusDataBaseCopy,
-    .copy_matching         = EebusDataBaseCopyMatching,
-    .compare               = EebusDataSimpleCompare,
-    .is_null               = EebusDataSimpleIsNull,
-    .is_empty              = EebusDataSimpleIsEmpty,
-    .has_identifiers       = EebusDataBaseHasIdentifiers,
-    .selectors_match       = EebusDataBaseSelectorsMatch,
-    .identifiers_match     = EebusDataBaseIdentifiersMatch,
-    .read_elements         = EebusDataSimpleReadElements,
-    .write                 = EebusDataSimpleWrite,
-    .write_elements        = EebusDataBaseWriteElements,
-    .write_partial         = EebusDataBaseWritePartial,
-    .delete_elements       = EebusDataSimpleDeleteElements,
-    .delete_               = EebusDataSimpleDelete,
-    .delete_partial        = EebusDataBaseDeletePartial,
+    .create_empty      = EebusDataBaseCreateEmpty,
+    .parse             = EebusDataBaseParse,
+    .parse_json_item   = BoolParseJsonItem,
+    .parse_json        = EebusDataBaseParseJson,
+    .print_unformatted = EebusDataBasePrintUnformatted,
+    .print_json_item   = BoolPrintJsonItem,
+    .copy              = EebusDataBaseCopy,
+    .copy_matching     = EebusDataBaseCopyMatching,
+    .compare           = EebusDataSimpleCompare,
+    .is_null           = EebusDataSimpleIsNull,
+    .is_empty          = EebusDataSimpleIsEmpty,
+    .has_identifiers   = EebusDataBaseHasIdentifiers,
+    .selectors_match   = EebusDataBaseSelectorsMatch,
+    .identifiers_match = EebusDataBaseIdentifiersMatch,
+    .read_elements     = EebusDataSimpleReadElements,
+    .write             = EebusDataSimpleWrite,
+    .write_elements    = EebusDataBaseWriteElements,
+    .write_partial     = EebusDataBaseWritePartial,
+    .delete_elements   = EebusDataSimpleDeleteElements,
+    .delete_           = EebusDataSimpleDelete,
+    .delete_partial    = EebusDataBaseDeletePartial,
 };
 
-EebusError FromJsonObjectItem(const EebusDataCfg* cfg, void* base_addr, const JsonObject* json_obj) {
-  if (!JsonIsBool(json_obj)) {
-    return kEebusErrorParse;
+EebusError BoolParseJsonItem(const EebusDataCfg* cfg, void* base_addr, const char* s, const char** end) {
+  const char* const ps = JsonParseSkipWhitespace(s);
+
+  bool value           = false;
+  const EebusError ret = JsonParseBool(ps, end, &value);
+  if (ret != kEebusErrorOk) {
+    return ret;
   }
 
   bool* const buf = (bool*)EEBUS_DATA_CREATE_EMPTY(cfg, base_addr);
@@ -65,17 +70,21 @@ EebusError FromJsonObjectItem(const EebusDataCfg* cfg, void* base_addr, const Js
     return kEebusErrorMemoryAllocate;
   }
 
-  *buf = JsonGetBool(json_obj);
+  *buf = value;
   return kEebusErrorOk;
 }
 
-EebusError ToJsonObjectItem(const EebusDataCfg* cfg, const void* base_addr, JsonObject** json_obj) {
+size_t BoolPrintJsonItem(const EebusDataCfg* cfg, const void* base_addr, char* s, size_t s_size) {
   const bool** const buf = (const bool**)((const uint8_t*)base_addr + cfg->offset);
   if (*buf == NULL) {
-    *json_obj = NULL;
-    return kEebusErrorOk;
+    return 0;
   }
 
-  *json_obj = JsonCreateBool(**buf);
-  return (*json_obj != NULL) ? kEebusErrorOk : kEebusErrorMemoryAllocate;
+  const char* const literal = **buf ? "true" : "false";
+  const size_t len          = **buf ? 4u : 5u;
+  if ((s != NULL) && (len <= s_size)) {
+    memcpy(s, literal, len);
+  }
+
+  return len;
 }

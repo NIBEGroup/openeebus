@@ -54,6 +54,17 @@ extern "C" {
 /** @} */
 
 /**
+ * @defgroup ShipPairingServiceRecords DNS records of an announced request
+ *
+ * @{
+ */
+/** @brief Port of the SRV record. It is unused and must never be connected to (section 5.3) */
+#define SHIP_PAIRING_UNUSED_PORT 1
+/** @brief TTL of the DNS records of an announced request in seconds: two minutes (section 5.3) */
+#define SHIP_PAIRING_DNS_TTL_SECONDS 120
+/** @} */
+
+/**
  * @defgroup ShipPairingTxtValues Permitted TXT record values
  *
  * The only values this version of the specification defines

@@ -31,6 +31,15 @@ static void OnRemoteServicesUpdate(ServiceReaderObject* self, EebusServiceObject
 static void OnShipIdUpdate(ServiceReaderObject* self, const char* ski, const char* shipd_id);
 static void OnShipStateUpdate(ServiceReaderObject* self, const char* ski, SmeState state);
 static bool IsWaitingForTrustAllowed(const ServiceReaderObject* self, const char* ski);
+static void OnShipPairingAccepted(
+    ServiceReaderObject* self,
+    const char* trust_ship_id,
+    const char* trust_fingerprint,
+    const char* trust_curve
+);
+static void OnShipPairingEnabled(ServiceReaderObject* self, bool enabled);
+
+static void OnPeerConnected(ServiceReaderObject* self, const ShipPeerIdentity* peer);
 
 static const ServiceReaderInterface service_reader_methods = {
     .destruct                     = Destruct,
@@ -40,6 +49,9 @@ static const ServiceReaderInterface service_reader_methods = {
     .on_ship_id_update            = OnShipIdUpdate,
     .on_ship_state_update         = OnShipStateUpdate,
     .is_waiting_for_trust_allowed = IsWaitingForTrustAllowed,
+    .on_ship_pairing_accepted     = OnShipPairingAccepted,
+    .on_ship_pairing_enabled      = OnShipPairingEnabled,
+    .on_peer_connected            = OnPeerConnected,
 };
 
 static EebusError ServiceReaderMockConstruct(ServiceReaderMock* self);
@@ -104,4 +116,21 @@ void OnShipStateUpdate(ServiceReaderObject* self, const char* ski, SmeState stat
 bool IsWaitingForTrustAllowed(const ServiceReaderObject* self, const char* ski) {
   ServiceReaderMock* const mock = SERVICE_READER_MOCK(self);
   return mock->gmock->IsWaitingForTrustAllowed(self, ski);
+}
+
+static void OnShipPairingAccepted(
+    ServiceReaderObject* self,
+    const char* trust_ship_id,
+    const char* trust_fingerprint,
+    const char* trust_curve
+) {
+  SERVICE_READER_MOCK(self)->gmock->OnShipPairingAccepted(self, trust_ship_id, trust_fingerprint, trust_curve);
+}
+
+static void OnShipPairingEnabled(ServiceReaderObject* self, bool enabled) {
+  SERVICE_READER_MOCK(self)->gmock->OnShipPairingEnabled(self, enabled);
+}
+
+static void OnPeerConnected(ServiceReaderObject* self, const ShipPeerIdentity* peer) {
+  SERVICE_READER_MOCK(self)->gmock->OnPeerConnected(self, peer);
 }

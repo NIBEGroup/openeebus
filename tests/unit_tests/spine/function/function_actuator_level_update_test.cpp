@@ -68,7 +68,6 @@ INSTANTIATE_TEST_SUITE_P(
                                  ]})"sv,
             .expected_data_txt = R"({"actuatorLevelData": [
                                    {"function": "absolut"}
-                                   ]}
                                  ]})"sv,
         },
         FunctionUpdateTestInput{

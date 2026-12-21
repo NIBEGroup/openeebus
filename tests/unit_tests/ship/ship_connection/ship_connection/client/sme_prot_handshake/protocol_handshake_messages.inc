@@ -194,7 +194,7 @@ R"({
     {
       "formats": [
         {
-          "format": null
+          "format": []
         }
       ]
     }

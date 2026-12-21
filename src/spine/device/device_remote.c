@@ -266,6 +266,10 @@ const Vector* GetEntities(const DeviceRemoteObject* self) {
 }
 
 FeatureRemoteObject* GetFeatureWithAddress(const DeviceRemoteObject* self, const FeatureAddressType* feature_addr) {
+  if (feature_addr == NULL) {
+    return NULL;
+  }
+
   const EntityRemoteObject* const entity
       = DEVICE_REMOTE_GET_ENTITY(self, feature_addr->entity, feature_addr->entity_size);
 
@@ -330,7 +334,7 @@ void UpdateDevice(DeviceRemoteObject* self, const NetworkManagementDeviceDescrip
   }
 
   if (description->device_type != NULL) {
-    Int32Delete((int32_t*)device->feature_set);
+    Int32Delete((int32_t*)device->type);
     device->type = Int32Create(*description->device_type);
   }
 
@@ -439,18 +443,22 @@ void EntityRemoteAddFeaturesWithInfo(
 
 const Vector*
 AddEntityAndFeatures(DeviceRemoteObject* self, bool init, const NodeManagementDetailedDiscoveryDataType* data) {
+  // The remote device cache is changed only after the whole reply was accepted
+  if (!NodeManagementDetailedDiscoveryDataIsValid(data)) {
+    return NULL;
+  }
+
+  for (size_t i = 0; i < data->entity_information_size; ++i) {
+    if (CheckEntityInformation(self, init, data->entity_information[i]) != kEebusErrorOk) {
+      return NULL;
+    }
+  }
+
   DeviceRemote* const dr = DEVICE_REMOTE(self);
   Vector* const new_data = VectorCreate();
 
   for (size_t i = 0; i < data->entity_information_size; ++i) {
     const NodeManagementDetailedDiscoveryEntityInformationType* const ei = data->entity_information[i];
-
-    const EebusError err = CheckEntityInformation(self, init, ei);
-    if (err != kEebusErrorOk) {
-      VectorDestruct(new_data);
-      EEBUS_FREE(new_data);
-      return NULL;
-    }
 
     const EntityAddressType* const entity_addr = ei->description->entity_address;
 
@@ -482,15 +490,11 @@ EebusError CheckEntityInformation(
     bool init,
     const NodeManagementDetailedDiscoveryEntityInformationType* entity_info
 ) {
-  const NetworkManagementEntityDescriptionDataType* const description = entity_info->description;
-  if (description == NULL) {
-    return kEebusErrorInputArgumentNull;
-  }
-
-  const EntityAddressType* const entity_addr = description->entity_address;
-  if ((entity_addr == NULL) || (entity_addr->entity == NULL)) {
+  if (!NodeManagementDetailedDiscoveryEntityInformationIsValid(entity_info)) {
     return kEebusErrorInputArgument;
   }
+
+  const EntityAddressType* const entity_addr = entity_info->description->entity_address;
 
   // Consider on initial NodeManagement Detailed Discovery, the device being empty as it is not yet known
   if (init) {

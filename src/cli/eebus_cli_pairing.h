@@ -23,7 +23,7 @@
 
 #include "src/cli/eebus_cli_handler_interface.h"
 #include "src/common/eebus_malloc.h"
-#include "src/service/service/eebus_service.h"
+#include "src/service/api/eebus_service_interface.h"
 #include "src/ship/api/tls_certificate_interface.h"
 
 #ifdef __cplusplus

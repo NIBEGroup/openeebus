@@ -10,15 +10,10 @@ Make sure you have installed the required dependencies. This includes the develo
    ```sh
    brew install openssl@3.0
    ```
-1. Install libwebsockets
+1. Install libwebsockets, unless you build with the [native WebSocket backend](native_websocket.md)
    ```sh
    brew install libwebsockets
    ```
-1. Install cjson
-   ```sh
-   brew install cjson
-   ```
-
 You also need to make sure you have a GCC toolchain with CMake installed.
 
 ## Building One of the Examples

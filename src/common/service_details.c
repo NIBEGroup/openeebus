@@ -110,6 +110,10 @@ ServiceDetails* ServiceDetailsCopy(const ServiceDetails* src) {
   // Copied without failing when there is none: a fingerprint is optional, since
   // a service trusted by a classic SHIP mechanism may never have one.
   service_details_copy->cert_fingerprint_sha256 = StringCopy(src->cert_fingerprint_sha256);
+  if ((src->cert_fingerprint_sha256 != NULL) && (service_details_copy->cert_fingerprint_sha256 == NULL)) {
+    ServiceDetailsDelete(service_details_copy);
+    return NULL;
+  }
 
   service_details_copy->auto_accept = src->auto_accept;
   service_details_copy->is_trusted  = src->is_trusted;

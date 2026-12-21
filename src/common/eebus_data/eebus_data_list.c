@@ -32,12 +32,15 @@
 #include "src/common/eebus_data/eebus_data_simple.h"
 #include "src/common/eebus_errors.h"
 #include "src/common/eebus_malloc.h"
+#include "src/common/json/json_parse.h"
+#include "src/common/json/json_print.h"
 
 static const size_t kMaxElementsNum = EEBUS_DATA_LIST_MAX_ELEMENTS_NUM;
 
 static void* CreateEmpty(const EebusDataCfg* cfg, void* base_addr);
-static EebusError FromJsonObjectItem(const EebusDataCfg* cfg, void* base_addr, const JsonObject* json_item);
-static EebusError ToJsonObjectItem(const EebusDataCfg* cfg, const void* base_addr, JsonObject** json_item);
+static EebusError CountArrayElements(const char* s, size_t* count_out);
+static EebusError ListParseJsonItem(const EebusDataCfg* cfg, void* base_addr, const char* s, const char** end);
+void** CreateListBuffer(size_t n);
 static EebusError
 CopyMatching(const EebusDataCfg* cfg, const void* base_addr, void* dst_base_addr, const void* data_to_match_base_addr);
 static bool
@@ -77,30 +80,30 @@ static void DeletePartial(
     const void* elements_base_addr
 );
 static void Delete(const EebusDataCfg* cfg, void* base_addr);
+static size_t ListPrintJsonItem(const EebusDataCfg* cfg, const void* base_addr, char* s, size_t s_size);
 
 const EebusDataInterface eebus_data_list_methods = {
-    .create_empty          = CreateEmpty,
-    .parse                 = EebusDataBaseParse,
-    .print_unformatted     = EebusDataBasePrintUnformatted,
-    .from_json_object_item = FromJsonObjectItem,
-    .from_json_object      = EebusDataBaseFromJsonObject,
-    .to_json_object_item   = ToJsonObjectItem,
-    .to_json_object        = EebusDataBaseToJsonObject,
-    .copy                  = EebusDataBaseCopy,
-    .copy_matching         = CopyMatching,
-    .compare               = Compare,
-    .is_null               = IsNull,
-    .is_empty              = IsEmpty,
-    .has_identifiers       = HasIdentifiers,
-    .selectors_match       = EebusDataBaseSelectorsMatch,
-    .identifiers_match     = EebusDataBaseIdentifiersMatch,
-    .read_elements         = ReadElements,
-    .write                 = Write,
-    .write_elements        = EebusDataBaseWriteElements,
-    .write_partial         = WritePartial,
-    .delete_elements       = DeleteElements,
-    .delete_partial        = DeletePartial,
-    .delete_               = Delete,
+    .create_empty      = CreateEmpty,
+    .parse             = EebusDataBaseParse,
+    .print_unformatted = EebusDataBasePrintUnformatted,
+    .copy              = EebusDataBaseCopy,
+    .copy_matching     = CopyMatching,
+    .compare           = Compare,
+    .is_null           = IsNull,
+    .is_empty          = IsEmpty,
+    .has_identifiers   = HasIdentifiers,
+    .selectors_match   = EebusDataBaseSelectorsMatch,
+    .identifiers_match = EebusDataBaseIdentifiersMatch,
+    .read_elements     = ReadElements,
+    .write             = Write,
+    .write_elements    = EebusDataBaseWriteElements,
+    .write_partial     = WritePartial,
+    .delete_elements   = DeleteElements,
+    .delete_partial    = DeletePartial,
+    .delete_           = Delete,
+    .parse_json_item   = ListParseJsonItem,
+    .parse_json        = EebusDataBaseParseJson,
+    .print_json_item   = ListPrintJsonItem,
 };
 
 static EebusError WritePartialSimple(
@@ -113,29 +116,113 @@ static EebusError WritePartialSimple(
 );
 
 const EebusDataInterface eebus_data_list_simple_methods = {
-    .create_empty          = CreateEmpty,
-    .parse                 = EebusDataBaseParse,
-    .print_unformatted     = EebusDataBasePrintUnformatted,
-    .from_json_object_item = FromJsonObjectItem,
-    .from_json_object      = EebusDataBaseFromJsonObject,
-    .to_json_object_item   = ToJsonObjectItem,
-    .to_json_object        = EebusDataBaseToJsonObject,
-    .copy                  = EebusDataBaseCopy,
-    .copy_matching         = CopyMatching,
-    .compare               = Compare,
-    .is_null               = IsNull,
-    .is_empty              = IsEmpty,
-    .has_identifiers       = HasIdentifiers,
-    .selectors_match       = EebusDataBaseSelectorsMatch,
-    .identifiers_match     = EebusDataBaseIdentifiersMatch,
-    .read_elements         = ReadElements,
-    .write                 = Write,
-    .write_elements        = EebusDataBaseWriteElements,
-    .write_partial         = WritePartialSimple,
-    .delete_elements       = DeleteElements,
-    .delete_partial        = DeletePartial,
-    .delete_               = Delete,
+    .create_empty      = CreateEmpty,
+    .parse             = EebusDataBaseParse,
+    .parse_json_item   = ListParseJsonItem,
+    .parse_json        = EebusDataBaseParseJson,
+    .print_unformatted = EebusDataBasePrintUnformatted,
+    .print_json_item   = ListPrintJsonItem,
+    .copy              = EebusDataBaseCopy,
+    .copy_matching     = CopyMatching,
+    .compare           = Compare,
+    .is_null           = IsNull,
+    .is_empty          = IsEmpty,
+    .has_identifiers   = HasIdentifiers,
+    .selectors_match   = EebusDataBaseSelectorsMatch,
+    .identifiers_match = EebusDataBaseIdentifiersMatch,
+    .read_elements     = ReadElements,
+    .write             = Write,
+    .write_elements    = EebusDataBaseWriteElements,
+    .write_partial     = WritePartialSimple,
+    .delete_elements   = DeleteElements,
+    .delete_partial    = DeletePartial,
+    .delete_           = Delete,
 };
+
+EebusError CountArrayElements(const char* s, size_t* count_out) {
+  const char* p = JsonParseSkipWhitespace(s + 1);
+  *count_out    = 0;
+  while (*p && *p != ']') {
+    if (*p == ',') {
+      p = JsonParseSkipWhitespace(p + 1);
+      continue;
+    }
+
+    const char* const after = JsonParseSkipValue(p);
+    if (!after) {
+      return kEebusErrorParse;
+    }
+
+    ++(*count_out);
+    p = JsonParseSkipWhitespace(after);
+  }
+
+  if (*p != ']') {
+    return kEebusErrorParse;
+  }
+
+  return kEebusErrorOk;
+}
+
+EebusError ListParseJsonItem(const EebusDataCfg* cfg, void* base_addr, const char* s, const char** end) {
+  void*** const ar      = (void***)((uint8_t*)base_addr + cfg->offset);
+  size_t* const ar_size = (size_t*)((uint8_t*)base_addr + cfg->size_offset);
+
+  *ar      = NULL;
+  *ar_size = 0;
+
+  const char* ps = JsonParseSkipWhitespace(s);
+  if (*ps != '[') {
+    return kEebusErrorParse;
+  }
+
+  size_t n = 0;
+
+  const EebusError count_ret = CountArrayElements(ps, &n);
+  if (count_ret != kEebusErrorOk) {
+    return count_ret;
+  }
+
+  if (n == 0) {
+    // Empty array — ok
+    const char* p = JsonParseSkipValue(ps);
+
+    *end = (p != NULL) ? p : ps;
+    return kEebusErrorOk;
+  }
+
+  *ar = CreateListBuffer(n);
+  if (*ar == NULL) {
+    return kEebusErrorMemoryAllocate;
+  }
+
+  const EebusDataCfg* const ar_element_cfg = (const EebusDataCfg*)cfg->metadata;
+
+  const char* p = JsonParseSkipWhitespace(ps + 1);
+  for (size_t i = 0; i < n; ++i) {
+    if (i > 0) {
+      if (*p != ',') {
+        return kEebusErrorParse;
+      }
+
+      p = JsonParseSkipWhitespace(p + 1);
+    }
+
+    // Count the element before parsing it: the slot is zeroed, and a parser that fails halfway may leave an
+    // allocation in it, which Delete() has to free
+    ++(*ar_size);
+
+    const char* elem_end = NULL;
+    const EebusError ret = EEBUS_DATA_PARSE_JSON_ITEM(ar_element_cfg, (void*)&(*ar)[i], p, &elem_end);
+    if (ret != kEebusErrorOk) {
+      return ret;
+    }
+
+    p = JsonParseSkipWhitespace(elem_end);
+  }
+  *end = (*p == ']') ? p + 1 : p;
+  return kEebusErrorOk;
+}
 
 void* CreateEmpty(const EebusDataCfg* cfg, void* base_addr) {
   UNUSED(cfg);
@@ -157,77 +244,6 @@ void** CreateListBuffer(size_t n) {
   }
 
   return buf;
-}
-
-EebusError FromJsonObjectItem(const EebusDataCfg* cfg, void* base_addr, const JsonObject* json_obj) {
-  if (!JsonIsArray(json_obj)) {
-    return kEebusErrorParse;
-  }
-
-  const size_t n = JsonGetArraySize(json_obj);
-
-  if (n == 0) {
-    // Ok - empty array
-    return kEebusErrorOk;
-  }
-
-  void*** const ar      = (void***)((uint8_t*)base_addr + cfg->offset);
-  size_t* const ar_size = (size_t*)((uint8_t*)base_addr + cfg->size_offset);
-
-  *ar = CreateListBuffer(n);
-  if (*ar == NULL) {
-    return kEebusErrorMemoryAllocate;
-  }
-
-  *ar_size = n;
-
-  const EebusDataCfg* const ar_element_cfg = (EebusDataCfg*)cfg->metadata;
-
-  for (size_t i = 0; i < JsonGetArraySize(json_obj); ++i) {
-    const JsonObject* const json_el = JsonGetArrayItem(json_obj, i);
-
-    const EebusError ret = EEBUS_DATA_FROM_JSON_OBJECT_ITEM(ar_element_cfg, (void*)&(*ar)[i], json_el);
-    if (ret != kEebusErrorOk) {
-      return ret;
-    }
-  }
-
-  return kEebusErrorOk;
-}
-
-static EebusError ToJsonObjectItem(const EebusDataCfg* cfg, const void* base_addr, JsonObject** json_obj) {
-  const void*** const ar      = (const void***)((const uint8_t*)base_addr + cfg->offset);
-  const size_t* const ar_size = (const size_t*)((const uint8_t*)base_addr + cfg->size_offset);
-  if (*ar == NULL) {
-    *json_obj = NULL;
-    return kEebusErrorOk;
-  }
-
-  *json_obj = JsonCreateArray();
-  if (*json_obj == NULL) {
-    return kEebusErrorMemoryAllocate;
-  }
-
-  const EebusDataCfg* const element_cfg = (const EebusDataCfg*)cfg->metadata;
-
-  JsonObject* json_el = NULL;
-  for (size_t i = 0; i < *ar_size; ++i) {
-    const EebusError ret = EEBUS_DATA_TO_JSON_OBJECT_ITEM(element_cfg, (void*)&(*ar)[i], &json_el);
-    if (ret != kEebusErrorOk) {
-      JsonDelete(*json_obj);
-      *json_obj = NULL;
-      return ret;
-    }
-
-    if (!JsonAddItemToArray(*json_obj, json_el)) {
-      JsonDelete(json_el);
-      JsonDelete(*json_obj);
-      *json_obj = NULL;
-      return kEebusErrorMemoryAllocate;
-    }
-  }
-
-  return kEebusErrorOk;
 }
 
 EebusError
@@ -678,6 +694,29 @@ void Delete(const EebusDataCfg* cfg, void* base_addr) {
   EEBUS_FREE((void*)*ar);
   *ar      = NULL;
   *ar_size = 0;
+}
+
+static size_t ListPrintJsonItem(const EebusDataCfg* cfg, const void* base_addr, char* s, size_t s_size) {
+  const void*** const ar      = (const void***)((const uint8_t*)base_addr + cfg->offset);
+  const size_t* const ar_size = (const size_t*)((const uint8_t*)base_addr + cfg->size_offset);
+  if (*ar == NULL) {
+    return 0;
+  }
+
+  const EebusDataCfg* const element_cfg = (const EebusDataCfg*)cfg->metadata;
+
+  size_t pos = JsonPrintChar(s, 0, s_size, '[');
+
+  for (size_t i = 0; i < *ar_size; ++i) {
+    if (i > 0) {
+      pos = JsonPrintChar(s, pos, s_size, ',');
+    }
+
+    const size_t rem = ((s != NULL) && (pos < s_size)) ? s_size - pos : 0;
+    pos += EEBUS_DATA_PRINT_JSON_ITEM(element_cfg, (void*)&(*ar)[i], (s != NULL) ? s + pos : NULL, rem);
+  }
+
+  return JsonPrintChar(s, pos, s_size, ']');
 }
 
 EebusError EebusDataListDataAppend(void*** ar, size_t* ar_size, const void* el) {

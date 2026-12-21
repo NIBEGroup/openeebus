@@ -95,6 +95,7 @@ struct ShipMdnsInterface {
    *
    * @param cb Called with the instances found, as the SHIP browse reports its own
    * @param ctx Passed back to @p cb
+   * @return kEebusErrorNotSupported if the backend does not support pairing discovery
    */
   EebusError (*start_pairing_browse)(ShipMdnsObject* self, OnShipPairingEntriesFoundCallback cb, void* ctx);
 
@@ -110,6 +111,7 @@ struct ShipMdnsInterface {
    * the SRV record is unused and must never be connected to (section 5.3).
    *
    * @param entry Request to announce
+   * @return kEebusErrorNotSupported if the backend does not support pairing announcements
    */
   EebusError (*register_pairing_service)(ShipMdnsObject* self, const ShipPairingEntry* entry);
 
@@ -180,7 +182,6 @@ struct ShipMdnsObject {
 
 /**
  * @brief SHIP mDNS Start Pairing Browse caller definition
- * @return kEebusErrorNotSupported if the backend does not support pairing discovery
  */
 #define SHIP_MDNS_START_PAIRING_BROWSE(obj, cb, ctx) (SHIP_MDNS_INTERFACE(obj)->start_pairing_browse(obj, cb, ctx))
 
@@ -191,7 +192,6 @@ struct ShipMdnsObject {
 
 /**
  * @brief SHIP mDNS Register Pairing Service caller definition
- * @return kEebusErrorNotSupported if the backend does not support pairing announcements
  */
 #define SHIP_MDNS_REGISTER_PAIRING_SERVICE(obj, entry) (SHIP_MDNS_INTERFACE(obj)->register_pairing_service(obj, entry))
 
@@ -202,8 +202,6 @@ struct ShipMdnsObject {
 
 /**
  * @brief SHIP mDNS Supports Pairing caller definition
- *
- * Reports whether the backend implements SHIP Pairing Service discovery.
  */
 #define SHIP_MDNS_SUPPORTS_PAIRING(obj) (SHIP_MDNS_INTERFACE(obj)->supports_pairing(obj))
 /** @} */

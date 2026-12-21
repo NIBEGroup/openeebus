@@ -193,17 +193,16 @@ void SmeProtHandshakeStateClientInit(ShipConnection* self) {
   EEBUS_TIMER_STOP(self->wait_for_ready_timer);
 
   const MessageProtocolHandshake sme_prot_hs = {
-      .handshake_type = kProtocolHandshakeTypeAnnounceMax,
-      .version= {
-          .major = SHIP_PROTOCOL_MAX_SUPPORTED_MAJOR_VERSION, 
-          .minor = SHIP_PROTOCOL_MAX_SUPPORTED_MINOR_VERSION,
+      .handshake_type = &(ProtocolHandshakeType){kProtocolHandshakeTypeAnnounceMax},
+      .version        = &(Version){
+          .major = &(uint8_t){SHIP_PROTOCOL_MAX_SUPPORTED_MAJOR_VERSION},
+          .minor = &(uint8_t){SHIP_PROTOCOL_MAX_SUPPORTED_MINOR_VERSION},
       },
-
-      .formats = {
-          .format      = {kMessageProtocolFormatTypeUTF8},
+      .formats = &(MessageProtocolFormats){
+          .format      = (MessageProtocolFormatType*[]){&(MessageProtocolFormatType){kMessageProtocolFormatTypeUTF8}},
           .format_size = 1,
       },
-    };
+  };
 
   if (ShipConnectionSerializeAndSendMessage(self, &sme_prot_hs, kSmeProtocolHandshake) != kEebusErrorOk) {
     ShipConnectionCloseWithError(self, "Error serializing protocol handshake ship message");
@@ -214,28 +213,48 @@ void SmeProtHandshakeStateClientInit(ShipConnection* self) {
   ShipConnectionSetSmeState(self, kSmeProtHStateClientListenChoice);
 }
 
+static bool HandshakeTypeMatch(const ProtocolHandshakeType* field, ProtocolHandshakeType expected) {
+  return (field != NULL) && (*field == expected);
+}
+
+static bool VersionFieldMatch(const uint8_t* field, uint8_t expected) {
+  return (field != NULL) && (*field == expected);
+}
+
 bool SmeProtHandshakeStateMessageCheck(const MessageProtocolHandshake* sme_prot_hs) {
-  if (sme_prot_hs->handshake_type != kProtocolHandshakeTypeSelect) {
+  if (!HandshakeTypeMatch(sme_prot_hs->handshake_type, kProtocolHandshakeTypeSelect)) {
     SHIP_CONNECTION_DEBUG_PRINTF("Invalid protocol handshake response\n");
     return false;
   }
 
-  if (sme_prot_hs->version.major != SHIP_PROTOCOL_MAX_SUPPORTED_MAJOR_VERSION) {
-    SHIP_CONNECTION_DEBUG_PRINTF("Unsupported protocol major version: %d\n", sme_prot_hs->version.major);
+  const Version* const version = sme_prot_hs->version;
+  if (version == NULL) {
+    SHIP_CONNECTION_DEBUG_PRINTF("Version is missing\n");
     return false;
   }
 
-  if (sme_prot_hs->version.minor != SHIP_PROTOCOL_MAX_SUPPORTED_MINOR_VERSION) {
-    SHIP_CONNECTION_DEBUG_PRINTF("Unsupported protocol minor version: %d\n", sme_prot_hs->version.minor);
+  if (!VersionFieldMatch(version->major, SHIP_PROTOCOL_MAX_SUPPORTED_MAJOR_VERSION)) {
+    SHIP_CONNECTION_DEBUG_PRINTF("Unsupported protocol major version\n");
     return false;
   }
 
-  if (sme_prot_hs->formats.format_size == 0) {
+  if (!VersionFieldMatch(version->minor, SHIP_PROTOCOL_MAX_SUPPORTED_MINOR_VERSION)) {
+    SHIP_CONNECTION_DEBUG_PRINTF("Unsupported protocol minor version\n");
+    return false;
+  }
+
+  if (sme_prot_hs->formats == NULL) {
+    SHIP_CONNECTION_DEBUG_PRINTF("Formats is missing\n");
+    return false;
+  }
+
+  const MessageProtocolFormats* const formats = sme_prot_hs->formats;
+  if ((formats->format == NULL) || (formats->format_size == 0)) {
     SHIP_CONNECTION_DEBUG_PRINTF("Format is missing\n");
     return false;
   }
 
-  if (sme_prot_hs->formats.format[0] != kMessageProtocolFormatTypeUTF8) {
+  if ((formats->format[0] == NULL) || (*formats->format[0] != kMessageProtocolFormatTypeUTF8)) {
     SHIP_CONNECTION_DEBUG_PRINTF("Unsupported format\n");
     return false;
   }
@@ -245,14 +264,13 @@ bool SmeProtHandshakeStateMessageCheck(const MessageProtocolHandshake* sme_prot_
 
 EebusError SmeProtHandshakeStateSendMaximumSupportedShipVersion(ShipConnection* self) {
   const MessageProtocolHandshake sme_prot_hs = {
-      .handshake_type = kProtocolHandshakeTypeSelect,
-      .version= {
-          .major = SHIP_PROTOCOL_MAX_SUPPORTED_MAJOR_VERSION, 
-          .minor = SHIP_PROTOCOL_MAX_SUPPORTED_MINOR_VERSION,
+      .handshake_type = &(ProtocolHandshakeType){kProtocolHandshakeTypeSelect},
+      .version        = &(Version){
+          .major = &(uint8_t){SHIP_PROTOCOL_MAX_SUPPORTED_MAJOR_VERSION},
+          .minor = &(uint8_t){SHIP_PROTOCOL_MAX_SUPPORTED_MINOR_VERSION},
       },
-
-      .formats = {
-          .format      = {kMessageProtocolFormatTypeUTF8},
+      .formats = &(MessageProtocolFormats){
+          .format      = (MessageProtocolFormatType*[]){&(MessageProtocolFormatType){kMessageProtocolFormatTypeUTF8}},
           .format_size = 1,
       },
   };
@@ -267,23 +285,27 @@ void SmeProtHandshakeStateClientListenChoice(ShipConnection* self) {
   }
 
   ShipMessageDeserializeObject* const deserialize = ShipMessageDeserializeCreate(&self->msg);
-  const MessageProtocolHandshake* const sme_prot_hs
-      = (MessageProtocolHandshake*)SHIP_MESSAGE_DESERIALIZE_GET_VALUE(deserialize);
+  MessageBufferRelease(&self->msg);
+  if (deserialize == NULL) {
+    SmeProtHandshakeStateAbort(self, kMessageProtocolHandshakeErrorTypeUnexpectedMessage);
+    return;
+  }
+
   const MsgValueType msg_value_type = SHIP_MESSAGE_DESERIALIZE_GET_VALUE_TYPE(deserialize);
+  const MessageProtocolHandshake* const sme_prot_hs
+      = (const MessageProtocolHandshake*)SHIP_MESSAGE_DESERIALIZE_GET_VALUE(deserialize);
 
   if ((msg_value_type == kSmeProtocolHandshake) && (sme_prot_hs != NULL)) {
     EEBUS_TIMER_STOP(self->wait_for_ready_timer);
 
     if (!SmeProtHandshakeStateMessageCheck(sme_prot_hs)) {
       ShipMessageDeserializeDelete(deserialize);
-      MessageBufferRelease(&self->msg);
       SmeProtHandshakeStateAbort(self, kMessageProtocolHandshakeErrorTypeSelectionMismatch);
       return;
     }
 
     if (SmeProtHandshakeStateSendMaximumSupportedShipVersion(self) != kEebusErrorOk) {
       ShipMessageDeserializeDelete(deserialize);
-      MessageBufferRelease(&self->msg);
       ShipConnectionCloseWithError(self, "Error serializing protocol handshake ship message");
       return;
     }
@@ -294,5 +316,4 @@ void SmeProtHandshakeStateClientListenChoice(ShipConnection* self) {
   }
 
   ShipMessageDeserializeDelete(deserialize);
-  MessageBufferRelease(&self->msg);
 }

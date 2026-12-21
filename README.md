@@ -38,9 +38,7 @@ The source code in this repository implements the EEBUS protocol, based on the [
 | LPP      |  EG, CS         |   1 - 4   | Limitation of power production                                       |
 | MPC      |  MA, MU         |   1 - 5   | Monitoring of power consumption                                      |
 | MGCP     |  MA, GCP        |   1 - 7   | Monitoring of grid connection point                                  |
-| OHPCF(*) | Compressor, CEM |   1 - 2   | Optimization of self consumption by heat pump compressor flexibility |
-
-\* Note: OHPCF is currently in draft state!
+| OHPCF    | Compressor, CEM |   1 - 2   | Optimization of self consumption by heat pump compressor flexibility |
 
 ## Documentation
 
@@ -58,6 +56,7 @@ The source code in this repository implements the EEBUS protocol, based on the [
 * [Building on Windows](docs/build_windows.md)
 * [Testing](docs/testing.md)
 * [Integration Tests](docs/integration_tests.md)
+* [Native WebSocket Backend](docs/native_websocket.md) (an alternative to libwebsockets for Linux, macOS, Windows and FreeRTOS with lwIP)
 
 ### Configuration
 

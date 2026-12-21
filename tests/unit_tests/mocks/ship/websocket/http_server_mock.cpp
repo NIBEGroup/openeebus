@@ -27,11 +27,13 @@
 static void Destruct(HttpServerObject* self);
 static EebusError Start(HttpServerObject* self);
 static void Stop(HttpServerObject* self);
+static bool GetPeerFingerprint(const HttpServerObject* self, const char* ski, char* buf, size_t buf_size);
 
 static const HttpServerInterface http_server_methods = {
-    .destruct = Destruct,
-    .start    = Start,
-    .stop     = Stop,
+    .destruct             = Destruct,
+    .start                = Start,
+    .stop                 = Stop,
+    .get_peer_fingerprint = GetPeerFingerprint,
 };
 
 static EebusError HttpServerMockConstruct(HttpServerMock* self);
@@ -76,4 +78,9 @@ EebusError Start(HttpServerObject* self) {
 void Stop(HttpServerObject* self) {
   HttpServerMock* const mock = HTTP_SERVER_MOCK(self);
   mock->gmock->Stop(self);
+}
+
+bool GetPeerFingerprint(const HttpServerObject* self, const char* ski, char* buf, size_t buf_size) {
+  const HttpServerMock* const mock = HTTP_SERVER_MOCK(self);
+  return mock->gmock->GetPeerFingerprint(self, ski, buf, buf_size);
 }

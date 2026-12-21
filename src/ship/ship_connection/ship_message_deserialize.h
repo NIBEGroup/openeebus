@@ -21,15 +21,24 @@
 #ifndef SRC_SHIP_SHIP_CONNECTION_SHIP_MESSAGE_DESERIALIZE_H_
 #define SRC_SHIP_SHIP_CONNECTION_SHIP_MESSAGE_DESERIALIZE_H_
 
+#include "src/common/eebus_malloc.h"
+#include "src/common/message_buffer.h"
 #include "src/ship/api/ship_message_deserialize_interface.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif  // __cplusplus
 
+bool ShipMessageToString(MessageBuffer* buf);
+
 ShipMessageDeserializeObject* ShipMessageDeserializeCreate(MessageBuffer* buf);
 
-void ShipMessageDeserializeDelete(ShipMessageDeserializeObject* self);
+static inline void ShipMessageDeserializeDelete(ShipMessageDeserializeObject* ship_message_deserialize) {
+  if (ship_message_deserialize != NULL) {
+    SHIP_MESSAGE_DESERIALIZE_DESTRUCT(ship_message_deserialize);
+    EEBUS_FREE(ship_message_deserialize);
+  }
+}
 
 #ifdef __cplusplus
 }

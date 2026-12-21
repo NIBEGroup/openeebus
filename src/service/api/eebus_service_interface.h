@@ -26,11 +26,18 @@
 #include "src/common/service_details.h"
 #include "src/service/api/eebus_service_config.h"
 #include "src/ship/api/ship_node_reader_interface.h"
+#include "src/ship/api/ship_pairing_interface.h"
 #include "src/spine/api/device_local_interface.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif  // __cplusplus
+
+/** @brief Pairing evaluator state, separate from whether a secret is configured. */
+typedef struct {
+  bool is_add_cu_activated;
+  bool has_trusted_peer;
+} EebusServiceShipPairingStatus;
 
 /**
  * @brief Service Interface
@@ -65,7 +72,31 @@ struct EebusServiceInterface {
   uint32_t (*get_pending_waiting_ms_with_ski)(EebusServiceObject* self, const char* ski);
   void (*set_pairing_possible)(EebusServiceObject* self, bool is_pairing_possible);
   const char* (*get_local_ski)(EebusServiceObject* self);
-  const char* (*get_qr_code_string)(EebusServiceObject* self);
+
+  /** @brief Copies the replay buffer for persistence; false if pairing is unavailable. */
+  bool (*get_ship_pairing_ring_buffer)(EebusServiceObject* self, ShipPairingRingBuffer* ring_buffer);
+  /** @brief Restores the persisted replay buffer; false if pairing is unavailable. */
+  bool (*set_ship_pairing_ring_buffer)(EebusServiceObject* self, const ShipPairingRingBuffer* ring_buffer);
+  /** @brief Sets the pairing secret, or clears it with NULL and zero; false if unavailable. */
+  bool (*set_ship_pairing_secret)(EebusServiceObject* self, const uint8_t* secret, size_t secret_size);
+  /** @brief Reports whether a secret is set and addCu requests are being processed. */
+  bool (*is_ship_pairing_enabled)(EebusServiceObject* self);
+  /** @brief Reactivates addCu processing if needed; false if pairing is unavailable. */
+  bool (*activate_ship_pairing_add_cu)(EebusServiceObject* self);
+  /** @brief Sets the trusted fingerprint, or revokes it with NULL. */
+  void (*register_remote_fingerprint)(EebusServiceObject* self, const char* fingerprint);
+  /** @brief Configures a trusted fingerprint and its SHIP discovery identity. */
+  EebusError (*register_remote_fingerprint_with_ship_id)(
+      EebusServiceObject* self,
+      const char* ship_id,
+      const char* fingerprint
+  );
+  /** @brief Restores pairing-derived trust using the separately persisted peer identity. */
+  EebusError (*restore_ship_pairing_peer)(EebusServiceObject* self, const char* ship_id, const char* fingerprint);
+  /** @brief Reads evaluator state; false if pairing is unavailable. */
+  bool (*get_ship_pairing_status)(EebusServiceObject* self, EebusServiceShipPairingStatus* status);
+  /** @brief Announces a pairing request, or withdraws it with NULL; returns the node's result. */
+  EebusError (*announce_ship_pairing_request)(EebusServiceObject* self, const ShipPairingEntry* entry);
 };
 
 /**
@@ -157,10 +188,44 @@ struct EebusServiceObject {
  */
 #define EEBUS_SERVICE_GET_LOCAL_SKI(obj) (EEBUS_SERVICE_INTERFACE(obj)->get_local_ski(obj))
 
-/**
- * @brief Eebus Service Get Qr Code String caller definition
- */
-#define EEBUS_SERVICE_GET_QR_CODE_STRING(obj) (EEBUS_SERVICE_INTERFACE(obj)->get_qr_code_string(obj))
+/** @brief GetShipPairingRingBuffer caller definition */
+#define EEBUS_SERVICE_GET_SHIP_PAIRING_RING_BUFFER(obj, ring_buffer) \
+  (EEBUS_SERVICE_INTERFACE(obj)->get_ship_pairing_ring_buffer(obj, ring_buffer))
+
+/** @brief SetShipPairingRingBuffer caller definition */
+#define EEBUS_SERVICE_SET_SHIP_PAIRING_RING_BUFFER(obj, ring_buffer) \
+  (EEBUS_SERVICE_INTERFACE(obj)->set_ship_pairing_ring_buffer(obj, ring_buffer))
+
+/** @brief SetShipPairingSecret caller definition */
+#define EEBUS_SERVICE_SET_SHIP_PAIRING_SECRET(obj, secret, secret_size) \
+  (EEBUS_SERVICE_INTERFACE(obj)->set_ship_pairing_secret(obj, secret, secret_size))
+
+/** @brief IsShipPairingEnabled caller definition */
+#define EEBUS_SERVICE_IS_SHIP_PAIRING_ENABLED(obj) (EEBUS_SERVICE_INTERFACE(obj)->is_ship_pairing_enabled(obj))
+
+/** @brief ActivateShipPairingAddCu caller definition */
+#define EEBUS_SERVICE_ACTIVATE_SHIP_PAIRING_ADD_CU(obj) \
+  (EEBUS_SERVICE_INTERFACE(obj)->activate_ship_pairing_add_cu(obj))
+
+/** @brief RegisterRemoteFingerprint caller definition */
+#define EEBUS_SERVICE_REGISTER_REMOTE_FINGERPRINT(obj, fingerprint) \
+  (EEBUS_SERVICE_INTERFACE(obj)->register_remote_fingerprint(obj, fingerprint))
+
+/** @brief RegisterRemoteFingerprintWithShipId caller definition */
+#define EEBUS_SERVICE_REGISTER_REMOTE_FINGERPRINT_WITH_SHIP_ID(obj, ship_id, fingerprint) \
+  (EEBUS_SERVICE_INTERFACE(obj)->register_remote_fingerprint_with_ship_id(obj, ship_id, fingerprint))
+
+/** @brief RestoreShipPairingPeer caller definition */
+#define EEBUS_SERVICE_RESTORE_SHIP_PAIRING_PEER(obj, ship_id, fingerprint) \
+  (EEBUS_SERVICE_INTERFACE(obj)->restore_ship_pairing_peer(obj, ship_id, fingerprint))
+
+/** @brief GetShipPairingStatus caller definition */
+#define EEBUS_SERVICE_GET_SHIP_PAIRING_STATUS(obj, status) \
+  (EEBUS_SERVICE_INTERFACE(obj)->get_ship_pairing_status(obj, status))
+
+/** @brief AnnounceShipPairingRequest caller definition */
+#define EEBUS_SERVICE_ANNOUNCE_SHIP_PAIRING_REQUEST(obj, entry) \
+  (EEBUS_SERVICE_INTERFACE(obj)->announce_ship_pairing_request(obj, entry))
 
 #ifdef __cplusplus
 }

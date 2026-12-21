@@ -25,6 +25,14 @@
 #include "src/spine/api/feature_local_interface.h"
 #include "src/spine/api/pending_write_request_container_interface.h"
 
+static void Destruct(FeatureObject* self);
+static const FeatureAddressType* GetAddress(const FeatureObject* self);
+static FeatureTypeType GetType(const FeatureObject* self);
+static RoleType GetRole(const FeatureObject* self);
+static const OperationsObject* GetFunctionOperations(const FeatureObject* self, FunctionType fcn_type);
+static const char* GetDescription(const FeatureObject* self);
+static void SetDescription(FeatureObject* self, const char* description);
+static const char* ToString(const FeatureObject* self);
 static DeviceLocalObject* GetDevice(const FeatureLocalObject* self);
 static EntityLocalObject* GetEntity(const FeatureLocalObject* self);
 static const void* GetData(const FeatureLocalObject* self, FunctionType function_type);
@@ -33,7 +41,7 @@ static EebusError AddWriteApprovalCallback(FeatureLocalObject* self, WriteApprov
 static void SetWriteExpiryCallback(FeatureLocalObject* self, PendingWriteRequestExpiredCb cb, void* ctx);
 static EebusError TryApproveWrite(FeatureLocalObject* self, const char* ski, MsgCounterType msg_cnt);
 static EebusError DenyWrite(FeatureLocalObject* self, const char* ski, MsgCounterType msg_cnt, const ErrorType* err);
-static void CleanRemoteDeviceCaches(FeatureLocalObject* self, const DeviceAddressType* remote_addr);
+static void CleanRemoteDeviceCaches(FeatureLocalObject* self, const DeviceAddressType* remote_addr, const char* ski);
 static void* DataCopy(const FeatureLocalObject* self, FunctionType function_type);
 static EebusError UpdateData(
     FeatureLocalObject* self,
@@ -222,9 +230,9 @@ EebusError DenyWrite(FeatureLocalObject* self, const char* ski, MsgCounterType m
   return mock->gmock->DenyWrite(self, ski, msg_cnt, err);
 }
 
-void CleanRemoteDeviceCaches(FeatureLocalObject* self, const DeviceAddressType* remote_addr) {
+void CleanRemoteDeviceCaches(FeatureLocalObject* self, const DeviceAddressType* remote_addr, const char* ski) {
   FeatureLocalMock* const mock = FEATURE_LOCAL_MOCK(self);
-  mock->gmock->CleanRemoteDeviceCaches(self, remote_addr);
+  mock->gmock->CleanRemoteDeviceCaches(self, remote_addr, ski);
 }
 
 void* DataCopy(const FeatureLocalObject* self, FunctionType function_type) {

@@ -23,7 +23,6 @@
 
 #include "src/common/api/eebus_data_interface.h"
 #include "src/common/eebus_malloc.h"
-#include "src/common/json.h"
 
 /**
  * @brief EEBUS Data Numeric Interface
@@ -39,8 +38,8 @@ typedef struct JsonNumConvInterface JsonNumConvInterface;
  * @brief Json Numeric Converter interface type definition
  */
 struct JsonNumConvInterface {
-  EebusError (*json_to_num)(const JsonObject* json_obj, void* buf, size_t buf_size);
-  JsonObject* (*num_to_json)(const void* buf, size_t buf_size);
+  EebusError (*int64_to_num)(int64_t n, void* buf, size_t buf_size);
+  size_t (*print_num)(const void* buf, size_t buf_size, char* out, size_t out_size);
 };
 
 /**

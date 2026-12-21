@@ -14,9 +14,71 @@
  * limitations under the License.
  */
 
+#include "src/spine/node_management/node_management_internal.h"
 #include "tests/unit_tests/spine/feature/write_approve_test_suite.h"
 
 using std::literals::string_view_literals::operator""sv;
+using ::testing::_;
+using ::testing::Field;
+using ::testing::Pointee;
+using ::testing::Return;
+
+class NodeManagementTableReplyTests : public WriteApproveTestSuite,
+                                      public ::testing::WithParamInterface<FunctionType> {};
+
+TEST_P(NodeManagementTableReplyTests, DispatchesOnlyTheCorrelatedReplyOnce) {
+  const auto* address = FEATURE_GET_ADDRESS(FEATURE_OBJECT(feature_local_object_.get()));
+  EXPECT_CALL(*feature_remote_mock_->gmock, GetAddress(::testing::_)).WillRepeatedly(::testing::Return(address));
+  EXPECT_CALL(*feature_remote_mock_->gmock, GetEntity(::testing::_))
+      .WillRepeatedly(::testing::Return(ENTITY_REMOTE_OBJECT(entity_remote_mock_.get())));
+  EXPECT_CALL(
+      *feature_remote_mock_->gmock,
+      UpdateData(::testing::_, GetParam(), ::testing::_, ::testing::_, ::testing::_, true)
+  )
+      .WillRepeatedly(::testing::Return(kEebusErrorOk));
+
+  int replies = 0;
+  ASSERT_EQ(
+      PENDING_REPLY_CONTAINER_ADD(
+          FEATURE_LOCAL(feature_local_object_.get())->pending_replies,
+          42,
+          address,
+          GetParam(),
+          "mock_remote_device_ski",
+          [](const ReplyMessage* reply, const FeatureAddressType*, EebusError err, void* context) {
+            EXPECT_EQ(err, kEebusErrorOk);
+            ASSERT_NE(reply, nullptr);
+            EXPECT_EQ(reply->msg_cnt_ref, 42u);
+            ++*static_cast<int*>(context);
+          },
+          &replies
+      ),
+      kEebusErrorOk
+  );
+
+  Message message          = CreateTestMessage(GetParam(), 100);
+  message.cmd_classifier   = kCommandClassifierTypeReply;
+  MsgCounterType reference = 43;
+  header_mock_.msg_cnt_ref = &reference;
+  auto dispatch            = [&]() {
+    auto* node = NODE_MANAGEMENT(feature_local_object_.get());
+    return GetParam() == kFunctionTypeNodeManagementSubscriptionData ? HandleMsgSubscriptionData(node, &message)
+                                                                                : HandleMsgBindingData(node, &message);
+  };
+  EXPECT_EQ(dispatch(), kEebusErrorOk);
+  EXPECT_EQ(replies, 0);
+  reference = 42;
+  EXPECT_EQ(dispatch(), kEebusErrorOk);
+  EXPECT_EQ(replies, 1);
+  EXPECT_EQ(dispatch(), kEebusErrorOk);
+  EXPECT_EQ(replies, 1);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    NodeManagementTables,
+    NodeManagementTableReplyTests,
+    ::testing::Values(kFunctionTypeNodeManagementSubscriptionData, kFunctionTypeNodeManagementBindingData)
+);
 
 struct WriteApproveTestInput {
   std::string_view description = ""sv;
@@ -29,7 +91,15 @@ std::ostream& operator<<(std::ostream& os, WriteApproveTestInput test_input) {
   return os << test_input.description;
 }
 
-class WriteApproveTests : public WriteApproveTestSuite, public ::testing::WithParamInterface<WriteApproveTestInput> {};
+class WriteApproveTests : public WriteApproveTestSuite, public ::testing::WithParamInterface<WriteApproveTestInput> {
+ protected:
+  void SetUp() override {
+    WriteApproveTestSuite::SetUp();
+
+    // A remote device can write only the functions that allow it
+    FEATURE_LOCAL_SET_FUNCTION_OPERATIONS(feature_local_object_.get(), kFunctionTypeActuatorLevelData, true, true);
+  }
+};
 
 TEST_P(WriteApproveTests, WriteApproveTests) {
   FeatureLocal* feature_local = FEATURE_LOCAL(feature_local_object_.get());
@@ -128,3 +198,86 @@ INSTANTIATE_TEST_SUITE_P(
         }
     )
 );
+
+// A remote device can write only the functions that allow it: the write is rejected before any approval callback runs
+class WriteNotPermittedTests : public WriteApproveTestSuite {
+ protected:
+  void SetUp() override {
+    WriteApproveTestSuite::SetUp();
+
+    EXPECT_CALL(*feature_remote_mock_->gmock, GetEntity(_))
+        .WillRepeatedly(Return(ENTITY_REMOTE_OBJECT(entity_remote_mock_.get())));
+
+    approval_requests_ = 0;
+    EXPECT_EQ(
+        FEATURE_LOCAL_ADD_WRITE_APPROVAL_CALLBACK(
+            feature_local_object_.get(),
+            [](const Message*, void*) { ++approval_requests_; },
+            nullptr
+        ),
+        kEebusErrorOk
+    );
+  }
+
+  void SetOperations(FunctionType type, bool read, bool write, bool write_partial) {
+    FunctionObject* const function = FeatureGetFunction(FEATURE(feature_local_object_.get()), type);
+    ASSERT_NE(function, nullptr);
+    FUNCTION_SET_OPERATIONS(function, read, false, write, write_partial);
+  }
+
+  // Expects exactly one error result with the given error number to be sent to the remote device
+  void ExpectWriteRejected(ErrorNumberType error_number) {
+    EXPECT_CALL(*sender_mock_->gmock, ResultError(_, _, _, Pointee(Field(&ErrorType::error_number, error_number))))
+        .WillOnce(Return(kEebusErrorOk));
+  }
+
+  EebusError Write(FunctionType type, const FilterType* filter_partial = nullptr) {
+    Message msg = CreateTestMessage(type, 1);
+
+    msg.filter_partial = filter_partial;
+    return FEATURE_LOCAL_HANDLE_MESSAGE(feature_local_object_.get(), &msg);
+  }
+
+  static int approval_requests_;
+};
+
+int WriteNotPermittedTests::approval_requests_ = 0;
+
+TEST_F(WriteNotPermittedTests, ReadOnlyFunctionRejectsWrite) {
+  SetOperations(kFunctionTypeActuatorLevelData, true, false, false);
+  ExpectWriteRejected(kErrorNumberTypeCommandNotSupported);
+
+  EXPECT_EQ(Write(kFunctionTypeActuatorLevelData), kEebusErrorOk);
+  EXPECT_EQ(approval_requests_, 0);
+}
+
+TEST_F(WriteNotPermittedTests, FunctionWithoutOperationsRejectsWrite) {
+  ExpectWriteRejected(kErrorNumberTypeCommandNotSupported);
+
+  EXPECT_EQ(Write(kFunctionTypeActuatorLevelDescriptionData), kEebusErrorOk);
+  EXPECT_EQ(approval_requests_, 0);
+}
+
+TEST_F(WriteNotPermittedTests, FunctionOfAnotherFeatureTypeRejectsWrite) {
+  ExpectWriteRejected(kErrorNumberTypeCommandNotSupported);
+
+  EXPECT_EQ(Write(kFunctionTypeMeasurementListData), kEebusErrorOk);
+  EXPECT_EQ(approval_requests_, 0);
+}
+
+TEST_F(WriteNotPermittedTests, PartialWriteWithoutPartialPermissionIsRejected) {
+  SetOperations(kFunctionTypeActuatorLevelData, true, true, false);
+  ExpectWriteRejected(kErrorNumberTypeRestrictedFunctionExchangeCombinationNotSupported);
+
+  const FilterType filter = {};
+  EXPECT_EQ(Write(kFunctionTypeActuatorLevelData, &filter), kEebusErrorOk);
+  EXPECT_EQ(approval_requests_, 0);
+}
+
+TEST_F(WriteNotPermittedTests, FullWriteIsStillAskedForApproval) {
+  SetOperations(kFunctionTypeActuatorLevelData, true, true, false);
+  EXPECT_CALL(*feature_remote_mock_->gmock, GetAddress(_)).WillRepeatedly(Return(nullptr));
+
+  EXPECT_EQ(Write(kFunctionTypeActuatorLevelData), kEebusErrorOk);
+  EXPECT_EQ(approval_requests_, 1);
+}

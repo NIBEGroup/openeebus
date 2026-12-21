@@ -45,7 +45,7 @@ struct HpsrvObject {
  * @param tls_certificate TLS Certificate object containing the certificate and private key
  * @return Pointer to the EEBUS Heat Pump Service instance
  */
-HpsrvObject* HpsrvOpen(int32_t port, const char* role, TlsCertificateObject* tls_certificate);
+HpsrvObject* HpsrvOpen(uint16_t port, const char* role, TlsCertificateObject* tls_certificate);
 
 static inline void HpsrvClose(HpsrvObject* hpsrv) {
   if (hpsrv != NULL) {

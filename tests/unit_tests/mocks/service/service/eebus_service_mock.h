@@ -45,7 +45,18 @@ class EebusServiceGMockInterface : public ShipNodeReaderGMockInterface {
   virtual uint32_t GetPendingWaitingMsWithSki(EebusServiceObject* self, const char* ski)                        = 0;
   virtual void SetPairingPossible(EebusServiceObject* self, bool is_pairing_possible)                           = 0;
   virtual const char* GetLocalSki(EebusServiceObject* self)                                                     = 0;
-  virtual const char* GetQrCodeString(EebusServiceObject* self)                                                 = 0;
+  virtual bool GetShipPairingRingBuffer(EebusServiceObject* self, ShipPairingRingBuffer* ring_buffer)           = 0;
+  virtual bool SetShipPairingRingBuffer(EebusServiceObject* self, const ShipPairingRingBuffer* ring_buffer)     = 0;
+  virtual bool SetShipPairingSecret(EebusServiceObject* self, const uint8_t* secret, size_t secret_size)        = 0;
+  virtual bool IsShipPairingEnabled(EebusServiceObject* self)                                                   = 0;
+  virtual bool ActivateShipPairingAddCu(EebusServiceObject* self)                                               = 0;
+  virtual void RegisterRemoteFingerprint(EebusServiceObject* self, const char* fingerprint)                     = 0;
+  virtual EebusError
+  RegisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint)
+      = 0;
+  virtual EebusError RestoreShipPairingPeer(EebusServiceObject* self, const char* ship_id, const char* fingerprint) = 0;
+  virtual bool GetShipPairingStatus(EebusServiceObject* self, EebusServiceShipPairingStatus* status)                = 0;
+  virtual EebusError AnnounceShipPairingRequest(EebusServiceObject* self, const ShipPairingEntry* entry)            = 0;
 };
 
 class EebusServiceGMock : public EebusServiceGMockInterface {
@@ -59,6 +70,8 @@ class EebusServiceGMock : public EebusServiceGMockInterface {
   MOCK_METHOD3(OnShipIdUpdate, void(ShipNodeReaderObject*, const char*, const char*));
   MOCK_METHOD3(OnShipStateUpdate, void(ShipNodeReaderObject*, const char*, SmeState));
   MOCK_METHOD2(IsWaitingForTrustAllowed, bool(ShipNodeReaderObject*, const char*));
+  MOCK_METHOD4(OnShipPairingAccepted, void(ShipNodeReaderObject*, const char*, const char*, const char*));
+  MOCK_METHOD2(OnShipPairingEnabled, void(ShipNodeReaderObject*, bool));
   MOCK_METHOD1(Start, void(EebusServiceObject*));
   MOCK_METHOD1(Stop, void(EebusServiceObject*));
   MOCK_METHOD1(GetLocalService, const ServiceDetails*(const EebusServiceObject*));
@@ -72,7 +85,20 @@ class EebusServiceGMock : public EebusServiceGMockInterface {
   MOCK_METHOD2(GetPendingWaitingMsWithSki, uint32_t(EebusServiceObject*, const char*));
   MOCK_METHOD2(SetPairingPossible, void(EebusServiceObject*, bool));
   MOCK_METHOD1(GetLocalSki, const char*(EebusServiceObject*));
-  MOCK_METHOD1(GetQrCodeString, const char*(EebusServiceObject*));
+  MOCK_METHOD2(GetShipPairingRingBuffer, bool(EebusServiceObject* self, ShipPairingRingBuffer* ring_buffer));
+  MOCK_METHOD2(SetShipPairingRingBuffer, bool(EebusServiceObject* self, const ShipPairingRingBuffer* ring_buffer));
+  MOCK_METHOD3(SetShipPairingSecret, bool(EebusServiceObject* self, const uint8_t* secret, size_t secret_size));
+  MOCK_METHOD1(IsShipPairingEnabled, bool(EebusServiceObject* self));
+  MOCK_METHOD1(ActivateShipPairingAddCu, bool(EebusServiceObject* self));
+  MOCK_METHOD2(RegisterRemoteFingerprint, void(EebusServiceObject* self, const char* fingerprint));
+  MOCK_METHOD3(
+      RegisterRemoteFingerprintWithShipId,
+      EebusError(EebusServiceObject* self, const char* ship_id, const char* fingerprint)
+  );
+  MOCK_METHOD3(RestoreShipPairingPeer, EebusError(EebusServiceObject*, const char*, const char*));
+  MOCK_METHOD2(GetShipPairingStatus, bool(EebusServiceObject*, EebusServiceShipPairingStatus*));
+  MOCK_METHOD2(AnnounceShipPairingRequest, EebusError(EebusServiceObject*, const ShipPairingEntry*));
+  MOCK_METHOD2(OnPeerConnected, void(ShipNodeReaderObject*, const ShipPeerIdentity*));
 };
 
 typedef struct EebusServiceMock {
@@ -87,7 +113,7 @@ EebusServiceMock* EebusServiceMockCreate(void);
 
 static inline void EebusServiceMockDelete(EebusServiceMock* self) {
   if (self != nullptr) {
-    EEBUS_SERVICE_DESTRUCT(EEBUS_SERVICE_OBJECT(self));
+    SHIP_NODE_READER_DESTRUCT(SHIP_NODE_READER_OBJECT(self));
     EEBUS_FREE(self);
   }
 }
