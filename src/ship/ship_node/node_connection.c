@@ -86,6 +86,7 @@ NodeConnectionConstruct(NodeConnection* nc, const char* ski, struct ShipNode* ow
   nc->is_attempt_running   = false;
   nc->is_outbound          = false;
   nc->handshake_complete   = false;
+  nc->pairing_cancelled    = false;
   nc->yield_cnt            = 0;
   nc->inbound_hs_cnt       = 0;
   nc->is_trusted           = false;
@@ -143,6 +144,18 @@ void Destruct(NodeConnectionObject* self) {
   StringDelete(nc->peer_fingerprint);
 }
 
+ShipConnectionObject* NodeConnectionCancelPairing(NodeConnectionObject* self) {
+  NodeConnection* const nc = NODE_CONNECTION(self);
+  nc->pairing_cancelled    = true;
+  nc->pending_approval_id  = 0;
+  StopRetryTimer(self);
+  return nc->connection;
+}
+
+bool NodeConnectionIsPairingCancelled(const NodeConnectionObject* self) {
+  return NODE_CONNECTION(self)->pairing_cancelled;
+}
+
 const char* GetSki(const NodeConnectionObject* self) {
   return NODE_CONNECTION(self)->ski;
 }
@@ -190,6 +203,7 @@ uint32_t OnConnectionClosed(NodeConnectionObject* self) {
   nc->is_attempt_running  = false;
   nc->is_outbound         = false;
   nc->handshake_complete  = false;
+  nc->pairing_cancelled   = false;
   StringDelete(nc->peer_fingerprint);
   nc->peer_fingerprint = NULL;
 
@@ -209,7 +223,7 @@ void StopRetryTimer(NodeConnectionObject* self) {
 void ScheduleRetry(NodeConnectionObject* self, uint32_t delay_ms) {
   const NodeConnection* const nc = NODE_CONNECTION(self);
 
-  if (nc->retry_timer == NULL) {
+  if ((nc->retry_timer == NULL) || nc->pairing_cancelled) {
     return;
   }
 
@@ -220,7 +234,7 @@ void ScheduleRetry(NodeConnectionObject* self, uint32_t delay_ms) {
 bool OnHandshakeComplete(NodeConnectionObject* self) {
   NodeConnection* const nc = NODE_CONNECTION(self);
 
-  if (nc->handshake_complete) {
+  if (nc->handshake_complete || nc->pairing_cancelled) {
     return false;
   }
 
@@ -238,7 +252,7 @@ EebusError ClientConnect(NodeConnectionObject* self, WebsocketCreatorObject* wsc
     return kEebusErrorInputArgumentNull;
   }
 
-  if (nc->is_attempt_running) {
+  if (nc->is_attempt_running || nc->pairing_cancelled) {
     return kEebusErrorCommunicationBusy;
   }
 
@@ -262,6 +276,10 @@ EebusError ClientConnect(NodeConnectionObject* self, WebsocketCreatorObject* wsc
 
 EebusError ServerConnect(NodeConnectionObject* self, WebsocketCreatorObject* wsc, const char* ship_id) {
   NodeConnection* const nc = NODE_CONNECTION(self);
+
+  if (nc->pairing_cancelled) {
+    return kEebusErrorCommunicationBusy;
+  }
 
   nc->pending_approval_id = 0;
   nc->connection = ShipConnectionCreate(INFO_PROVIDER_OBJECT(nc->owner), kShipRoleServer, ship_id, nc->ski, "");

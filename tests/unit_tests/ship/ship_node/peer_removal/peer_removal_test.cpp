@@ -229,6 +229,87 @@ class ShipNodePeerRemovalTest : public ::testing::Test {
   ShipNodeObject* ship_node_             = nullptr;
 };
 
+using ShipNodeCancelPairingTest = ShipNodePeerRemovalTest;
+
+TEST_F(ShipNodeCancelPairingTest, AbortsOnceAndKeepsThePeerUntilTheCloseIsProcessed) {
+  NodeConnectionObject* const nc
+      = NODE_CONNECTION_CONTAINER_GET_OR_CREATE(Node()->connections, "remote-ski-a", Node(), NoOpRetryFn);
+  ASSERT_NE(nc, nullptr);
+  ShipConnectionMock* const sc            = ShipConnectionMockCreate();
+  NODE_CONNECTION(nc)->connection         = SHIP_CONNECTION_OBJECT(sc);
+  NODE_CONNECTION(nc)->provisional        = true;
+  NODE_CONNECTION(nc)->is_attempt_running = true;
+
+  EXPECT_CALL(*sc->gmock, GetState(_, _)).Times(0);
+  {
+    InSequence seq;
+    EXPECT_CALL(*sc->gmock, AbortPendingHandshake(SHIP_CONNECTION_OBJECT(sc)));
+    EXPECT_CALL(*sc->gmock, Stop(SHIP_CONNECTION_OBJECT(sc)));
+    EXPECT_CALL(*reader_->gmock, OnRemoteSkiDisconnected(SHIP_NODE_READER_OBJECT(reader_), StrEq("remote-ski-a")));
+    EXPECT_CALL(*sc->gmock, Destruct(_));
+  }
+
+  SHIP_NODE_START(ship_node_);
+  SHIP_NODE_CANCEL_PAIRING_WITH_SKI(ship_node_, "remote-ski-a");
+  SHIP_NODE_CANCEL_PAIRING_WITH_SKI(ship_node_, "remote-ski-a");
+  WaitForQueuedRequests();
+  ASSERT_EQ(PeerCount(), 1u);
+  EXPECT_EQ(Peer(0)->connection, SHIP_CONNECTION_OBJECT(sc));
+  SHIP_NODE_APPROVE_PENDING_HANDSHAKE_WITH_SKI(ship_node_, "remote-ski-a");
+  WaitForQueuedRequests();
+
+  INFO_PROVIDER_HANDLE_CONNECTION_CLOSED(Node(), SHIP_CONNECTION_OBJECT(sc), false);
+  WaitForQueuedRequests();
+  SHIP_NODE_STOP(ship_node_);
+  EXPECT_EQ(PeerCount(), 0u);
+}
+
+TEST_F(ShipNodeCancelPairingTest, RemovesOnlyTheProvisionalPeerWhenThereIsNoConnection) {
+  NodeConnectionObject* const nc
+      = NODE_CONNECTION_CONTAINER_GET_OR_CREATE(Node()->connections, "remote-ski-a", Node(), NoOpRetryFn);
+  ASSERT_NE(nc, nullptr);
+  NODE_CONNECTION(nc)->provisional = true;
+  AddPeerTrustedByPairing("remote-ski-b", kFingerprintB);
+  EXPECT_CALL(*reader_->gmock, OnRemoteSkiDisconnected(_, _)).Times(0);
+
+  SHIP_NODE_START(ship_node_);
+  SHIP_NODE_CANCEL_PAIRING_WITH_SKI(ship_node_, "remote-ski-a");
+  SHIP_NODE_CANCEL_PAIRING_WITH_SKI(ship_node_, "remote-ski-b");
+  WaitForQueuedRequests();
+  SHIP_NODE_STOP(ship_node_);
+  ASSERT_EQ(PeerCount(), 1u);
+  EXPECT_STREQ(Peer(0)->ski, "remote-ski-b");
+  EXPECT_TRUE(Peer(0)->is_trusted);
+}
+
+TEST_F(ShipNodeCancelPairingTest, KeepsAnExplicitRegistrationMadeBeforeTheCancelledConnectionCloses) {
+  NodeConnectionObject* const nc
+      = NODE_CONNECTION_CONTAINER_GET_OR_CREATE(Node()->connections, "remote-ski-a", Node(), NoOpRetryFn);
+  ASSERT_NE(nc, nullptr);
+  ShipConnectionMock* const sc            = ShipConnectionMockCreate();
+  NODE_CONNECTION(nc)->connection         = SHIP_CONNECTION_OBJECT(sc);
+  NODE_CONNECTION(nc)->provisional        = true;
+  NODE_CONNECTION(nc)->is_attempt_running = true;
+
+  EXPECT_CALL(*sc->gmock, AbortPendingHandshake(_));
+  EXPECT_CALL(*sc->gmock, Stop(_));
+  EXPECT_CALL(*reader_->gmock, OnRemoteSkiDisconnected(_, StrEq("remote-ski-a")));
+  EXPECT_CALL(*sc->gmock, Destruct(_));
+
+  SHIP_NODE_START(ship_node_);
+  SHIP_NODE_CANCEL_PAIRING_WITH_SKI(ship_node_, "remote-ski-a");
+  SHIP_NODE_REGISTER_REMOTE_SKI(ship_node_, "remote-ski-a", true);
+  WaitForQueuedRequests();
+  INFO_PROVIDER_HANDLE_CONNECTION_CLOSED(Node(), SHIP_CONNECTION_OBJECT(sc), false);
+  WaitForQueuedRequests();
+  SHIP_NODE_STOP(ship_node_);
+
+  ASSERT_EQ(PeerCount(), 1u);
+  EXPECT_TRUE(Peer(0)->is_trusted);
+  EXPECT_FALSE(Peer(0)->pairing_cancelled);
+  EXPECT_EQ(Peer(0)->connection, nullptr);
+}
+
 using ShipNodeUnregisterFingerprintTest = ShipNodePeerRemovalTest;
 
 TEST_F(ShipNodeUnregisterFingerprintTest, StopsReportsAndDeletesTheConnectionOfTheMatchingPeer) {
