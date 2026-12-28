@@ -60,9 +60,12 @@ static bool SetShipPairingRingBuffer(EebusServiceObject* self, const ShipPairing
 static bool SetShipPairingSecret(EebusServiceObject* self, const uint8_t* secret, size_t secret_size);
 static bool IsShipPairingEnabled(EebusServiceObject* self);
 static bool ActivateShipPairingAddCu(EebusServiceObject* self);
+static bool DeactivateShipPairingAddCu(EebusServiceObject* self);
 static void RegisterRemoteFingerprint(EebusServiceObject* self, const char* fingerprint);
 static EebusError
 RegisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint);
+static EebusError
+UnregisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint);
 
 static bool GetShipPairingStatus(EebusServiceObject* self, EebusServiceShipPairingStatus* status);
 static EebusError AnnounceShipPairingRequest(EebusServiceObject* self, const ShipPairingEntry* entry);
@@ -102,8 +105,10 @@ static const EebusServiceInterface eebus_service_methods = {
     .set_ship_pairing_secret                  = SetShipPairingSecret,
     .is_ship_pairing_enabled                  = IsShipPairingEnabled,
     .activate_ship_pairing_add_cu             = ActivateShipPairingAddCu,
+    .deactivate_ship_pairing_add_cu           = DeactivateShipPairingAddCu,
     .register_remote_fingerprint              = RegisterRemoteFingerprint,
     .register_remote_fingerprint_with_ship_id = RegisterRemoteFingerprintWithShipId,
+    .unregister_remote_fingerprint_with_ship_id = UnregisterRemoteFingerprintWithShipId,
     .restore_ship_pairing_peer = RestoreShipPairingPeer,
     .get_ship_pairing_status = GetShipPairingStatus,
     .announce_ship_pairing_request = AnnounceShipPairingRequest,
@@ -277,12 +282,21 @@ bool ActivateShipPairingAddCu(EebusServiceObject* self) {
   return EEBUS_SERVICE_MOCK(self)->gmock->ActivateShipPairingAddCu(self);
 }
 
+bool DeactivateShipPairingAddCu(EebusServiceObject* self) {
+  return EEBUS_SERVICE_MOCK(self)->gmock->DeactivateShipPairingAddCu(self);
+}
+
 void RegisterRemoteFingerprint(EebusServiceObject* self, const char* fingerprint) {
   EEBUS_SERVICE_MOCK(self)->gmock->RegisterRemoteFingerprint(self, fingerprint);
 }
 
 EebusError RegisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint) {
   return EEBUS_SERVICE_MOCK(self)->gmock->RegisterRemoteFingerprintWithShipId(self, ship_id, fingerprint);
+}
+
+EebusError
+UnregisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint) {
+  return EEBUS_SERVICE_MOCK(self)->gmock->UnregisterRemoteFingerprintWithShipId(self, ship_id, fingerprint);
 }
 
 bool GetShipPairingStatus(EebusServiceObject* self, EebusServiceShipPairingStatus* status) {

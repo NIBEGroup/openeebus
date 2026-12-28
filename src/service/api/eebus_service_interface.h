@@ -83,10 +83,18 @@ struct EebusServiceInterface {
   bool (*is_ship_pairing_enabled)(EebusServiceObject* self);
   /** @brief Reactivates addCu processing if needed; false if pairing is unavailable. */
   bool (*activate_ship_pairing_add_cu)(EebusServiceObject* self);
+  /** @brief Stops addCu processing; false if pairing is unavailable. */
+  bool (*deactivate_ship_pairing_add_cu)(EebusServiceObject* self);
   /** @brief Sets the trusted fingerprint, or revokes it with NULL. */
   void (*register_remote_fingerprint)(EebusServiceObject* self, const char* fingerprint);
   /** @brief Configures a trusted fingerprint and its SHIP discovery identity. */
   EebusError (*register_remote_fingerprint_with_ship_id)(
+      EebusServiceObject* self,
+      const char* ship_id,
+      const char* fingerprint
+  );
+  /** @brief Stops trusting a peer configured with register_remote_fingerprint_with_ship_id(). */
+  EebusError (*unregister_remote_fingerprint_with_ship_id)(
       EebusServiceObject* self,
       const char* ship_id,
       const char* fingerprint
@@ -207,6 +215,10 @@ struct EebusServiceObject {
 #define EEBUS_SERVICE_ACTIVATE_SHIP_PAIRING_ADD_CU(obj) \
   (EEBUS_SERVICE_INTERFACE(obj)->activate_ship_pairing_add_cu(obj))
 
+/** @brief DeactivateShipPairingAddCu caller definition */
+#define EEBUS_SERVICE_DEACTIVATE_SHIP_PAIRING_ADD_CU(obj) \
+  (EEBUS_SERVICE_INTERFACE(obj)->deactivate_ship_pairing_add_cu(obj))
+
 /** @brief RegisterRemoteFingerprint caller definition */
 #define EEBUS_SERVICE_REGISTER_REMOTE_FINGERPRINT(obj, fingerprint) \
   (EEBUS_SERVICE_INTERFACE(obj)->register_remote_fingerprint(obj, fingerprint))
@@ -214,6 +226,10 @@ struct EebusServiceObject {
 /** @brief RegisterRemoteFingerprintWithShipId caller definition */
 #define EEBUS_SERVICE_REGISTER_REMOTE_FINGERPRINT_WITH_SHIP_ID(obj, ship_id, fingerprint) \
   (EEBUS_SERVICE_INTERFACE(obj)->register_remote_fingerprint_with_ship_id(obj, ship_id, fingerprint))
+
+/** @brief UnregisterRemoteFingerprintWithShipId caller definition */
+#define EEBUS_SERVICE_UNREGISTER_REMOTE_FINGERPRINT_WITH_SHIP_ID(obj, ship_id, fingerprint) \
+  (EEBUS_SERVICE_INTERFACE(obj)->unregister_remote_fingerprint_with_ship_id(obj, ship_id, fingerprint))
 
 /** @brief RestoreShipPairingPeer caller definition */
 #define EEBUS_SERVICE_RESTORE_SHIP_PAIRING_PEER(obj, ship_id, fingerprint) \

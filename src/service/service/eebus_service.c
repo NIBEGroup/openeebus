@@ -79,9 +79,12 @@ static bool SetShipPairingRingBuffer(EebusServiceObject* self, const ShipPairing
 static bool SetShipPairingSecret(EebusServiceObject* self, const uint8_t* secret, size_t secret_size);
 static bool IsShipPairingEnabled(EebusServiceObject* self);
 static bool ActivateShipPairingAddCu(EebusServiceObject* self);
+static bool DeactivateShipPairingAddCu(EebusServiceObject* self);
 static void RegisterRemoteFingerprint(EebusServiceObject* self, const char* fingerprint);
 static EebusError
 RegisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint);
+static EebusError
+UnregisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint);
 
 static EebusError RestoreShipPairingPeer(EebusServiceObject* self, const char* ship_id, const char* fingerprint);
 bool GetShipPairingStatus(EebusServiceObject* self, EebusServiceShipPairingStatus* status);
@@ -120,8 +123,10 @@ static const EebusServiceInterface service_methods = {
     .set_ship_pairing_secret                  = SetShipPairingSecret,
     .is_ship_pairing_enabled                  = IsShipPairingEnabled,
     .activate_ship_pairing_add_cu             = ActivateShipPairingAddCu,
+    .deactivate_ship_pairing_add_cu           = DeactivateShipPairingAddCu,
     .register_remote_fingerprint              = RegisterRemoteFingerprint,
     .register_remote_fingerprint_with_ship_id = RegisterRemoteFingerprintWithShipId,
+    .unregister_remote_fingerprint_with_ship_id = UnregisterRemoteFingerprintWithShipId,
     .restore_ship_pairing_peer                = RestoreShipPairingPeer,
     .get_ship_pairing_status                  = GetShipPairingStatus,
     .announce_ship_pairing_request            = AnnounceShipPairingRequest,
@@ -446,12 +451,27 @@ bool ActivateShipPairingAddCu(EebusServiceObject* self) {
   return true;
 }
 
+bool DeactivateShipPairingAddCu(EebusServiceObject* self) {
+  ShipPairingObject* const pairing = SHIP_NODE_GET_SHIP_PAIRING(EEBUS_SERVICE(self)->ship_node);
+  if (pairing == NULL) {
+    return false;
+  }
+
+  SHIP_PAIRING_DEACTIVATE_ADD_CU(pairing);
+  return true;
+}
+
 void RegisterRemoteFingerprint(EebusServiceObject* self, const char* fingerprint) {
   SHIP_NODE_REGISTER_REMOTE_FINGERPRINT(EEBUS_SERVICE(self)->ship_node, fingerprint);
 }
 
 EebusError RegisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint) {
   return SHIP_NODE_REGISTER_REMOTE_FINGERPRINT_WITH_SHIP_ID(EEBUS_SERVICE(self)->ship_node, ship_id, fingerprint);
+}
+
+EebusError
+UnregisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint) {
+  return SHIP_NODE_UNREGISTER_REMOTE_FINGERPRINT_WITH_SHIP_ID(EEBUS_SERVICE(self)->ship_node, ship_id, fingerprint);
 }
 
 bool GetShipPairingStatus(EebusServiceObject* self, EebusServiceShipPairingStatus* status) {
