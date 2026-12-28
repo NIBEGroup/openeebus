@@ -1,0 +1,7 @@
+ShipPairingRingBuffer
+void Destruct()
+bool Contains(const ShipPairingEntry* entry)
+void Add(const ShipPairingEntry* entry)
+bool HasCurrentEntry()
+void CopyTo(ShipPairingRingBuffer* destination)
+bool CopyFrom(const ShipPairingRingBuffer* source)

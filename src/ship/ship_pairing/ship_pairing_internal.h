@@ -69,7 +69,7 @@ struct ShipPairing {
   bool add_cu_activated;
 
   /** Digests of accepted requests, chapter 11 */
-  ShipPairingRingBuffer ring_buffer;
+  ShipPairingRingBufferObject* ring_buffer;
 
   /** Counts the fifteen minutes of section 4.3.1 */
   EebusTimerObject* reactivation_timer;

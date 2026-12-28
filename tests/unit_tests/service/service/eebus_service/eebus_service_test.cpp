@@ -186,13 +186,14 @@ TEST_F(EebusServiceTestSuite, eebus_service_start_stop) {
 
 TEST_F(EebusServiceTestSuite, pairing_unavailable) {
   ShipNodeObject* const node = SHIP_NODE_OBJECT(ship_node_mock);
-  EXPECT_CALL(*ship_node_mock->gmock, GetShipPairing(node)).Times(6).WillRepeatedly(Return(nullptr));
+  EXPECT_CALL(*ship_node_mock->gmock, GetShipPairing(node)).Times(7).WillRepeatedly(Return(nullptr));
   ShipPairingRingBuffer ring{};
   EXPECT_FALSE(EEBUS_SERVICE_GET_SHIP_PAIRING_RING_BUFFER(service_, &ring));
   EXPECT_FALSE(EEBUS_SERVICE_SET_SHIP_PAIRING_RING_BUFFER(service_, &ring));
   EXPECT_FALSE(EEBUS_SERVICE_SET_SHIP_PAIRING_SECRET(service_, nullptr, 0));
   EXPECT_FALSE(EEBUS_SERVICE_IS_SHIP_PAIRING_ENABLED(service_));
   EXPECT_FALSE(EEBUS_SERVICE_ACTIVATE_SHIP_PAIRING_ADD_CU(service_));
+  EXPECT_FALSE(EEBUS_SERVICE_DEACTIVATE_SHIP_PAIRING_ADD_CU(service_));
   EebusServiceShipPairingStatus status{};
   EXPECT_FALSE(EEBUS_SERVICE_GET_SHIP_PAIRING_STATUS(service_, &status));
 }
@@ -206,6 +207,17 @@ TEST_F(EebusServiceTestSuite, pairing_activation_is_requested_only_once) {
   EXPECT_CALL(*ship_pairing_mock_->gmock, SetMessageExchangeStatusCallback(pairing_obj, _, _)).Times(0);
   EXPECT_TRUE(EEBUS_SERVICE_ACTIVATE_SHIP_PAIRING_ADD_CU(service_));
   EXPECT_TRUE(EEBUS_SERVICE_ACTIVATE_SHIP_PAIRING_ADD_CU(service_));
+}
+
+TEST_F(EebusServiceTestSuite, pairing_deactivation_is_requested_only_once) {
+  ShipPairingObject* const pairing_obj = SHIP_PAIRING_OBJECT(ship_pairing_mock_);
+  EXPECT_CALL(*ship_node_mock->gmock, GetShipPairing(SHIP_NODE_OBJECT(ship_node_mock)))
+      .WillRepeatedly(Return(pairing_obj));
+  EXPECT_CALL(*ship_pairing_mock_->gmock, IsAddCuActivated(pairing_obj)).WillOnce(Return(true)).WillOnce(Return(false));
+  EXPECT_CALL(*ship_pairing_mock_->gmock, DeactivateAddCu(pairing_obj)).Times(1);
+  EXPECT_CALL(*ship_pairing_mock_->gmock, SetMessageExchangeStatusCallback(pairing_obj, _, _)).Times(0);
+  EXPECT_TRUE(EEBUS_SERVICE_DEACTIVATE_SHIP_PAIRING_ADD_CU(service_));
+  EXPECT_TRUE(EEBUS_SERVICE_DEACTIVATE_SHIP_PAIRING_ADD_CU(service_));
 }
 
 TEST_F(EebusServiceTestSuite, pairing_peer_trust_and_errors) {
@@ -222,6 +234,14 @@ TEST_F(EebusServiceTestSuite, pairing_peer_trust_and_errors) {
   EXPECT_EQ(EEBUS_SERVICE_REGISTER_REMOTE_FINGERPRINT_WITH_SHIP_ID(service_, ship_id, fingerprint), kEebusErrorOk);
   EXPECT_EQ(
       EEBUS_SERVICE_REGISTER_REMOTE_FINGERPRINT_WITH_SHIP_ID(service_, ship_id, fingerprint),
+      kEebusErrorNotSupported
+  );
+  EXPECT_CALL(*ship_node_mock->gmock, UnregisterRemoteFingerprintWithShipId(node, ship_id, fingerprint))
+      .WillOnce(Return(kEebusErrorOk))
+      .WillOnce(Return(kEebusErrorNotSupported));
+  EXPECT_EQ(EEBUS_SERVICE_UNREGISTER_REMOTE_FINGERPRINT_WITH_SHIP_ID(service_, ship_id, fingerprint), kEebusErrorOk);
+  EXPECT_EQ(
+      EEBUS_SERVICE_UNREGISTER_REMOTE_FINGERPRINT_WITH_SHIP_ID(service_, ship_id, fingerprint),
       kEebusErrorNotSupported
   );
 }

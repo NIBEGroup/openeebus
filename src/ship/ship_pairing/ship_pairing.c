@@ -29,6 +29,7 @@
 #include "src/common/string_util.h"
 #include "src/ship/ship_pairing/ship_pairing_digest.h"
 #include "src/ship/ship_pairing/ship_pairing_internal.h"
+#include "src/ship/ship_pairing/ship_pairing_ring_buffer.h"
 #include "src/ship/tls_certificate/tls_certificate.h"
 
 /** Set SHIP_PAIRING_DEBUG 1 to enable debug prints */
@@ -86,25 +87,6 @@ static bool ShipPairingIsCurveSupported(const ShipPairing* self, const char* cur
 static bool ShipPairingIsKnownDigest(const ShipPairing* self, const ShipPairingEntry* entry);
 static void ShipPairingAddDigest(ShipPairing* self, const ShipPairingEntry* entry);
 static void ShipPairingRestartReactivationTimer(ShipPairing* self);
-static void ShipPairingCopyTo(char* dst, size_t dst_size, const char* src);
-
-/**
- * @brief Index of the entry a new pair is stored at, counting from zero
- *
- * Section 11.2 numbers the entries from one and lets "next" be zero only before
- * anything has ever been stored.
- */
-static size_t ShipPairingNextIndex(const ShipPairing* self) {
-  return (self->ring_buffer.next == 0) ? 0 : (size_t)(self->ring_buffer.next - 1);
-}
-
-/**
- * @brief Index of the entry of the currently trusted node, section 11.4
- */
-static size_t ShipPairingCurrentIndex(const ShipPairing* self) {
-  const size_t next = ShipPairingNextIndex(self);
-  return (next == 0) ? (SHIP_PAIRING_RING_BUFFER_SIZE - 1) : (next - 1);
-}
 
 static EebusError
 ShipPairingConstruct(ShipPairing* self, const char* own_ship_id, const TlsCertificateObject* tls_certificate) {
@@ -127,8 +109,8 @@ ShipPairingConstruct(ShipPairing* self, const char* own_ship_id, const TlsCertif
       = kShipPairingCurveSecp256r1 | kShipPairingCurveBrainpoolP256r1 | kShipPairingCurveBrainpoolP384r1;
 
   // Nothing has been paired yet, so there is nothing to protect from a further request (section 4.3).
-  self->add_cu_activated = true;
-  memset(&self->ring_buffer, 0, sizeof(self->ring_buffer));
+  self->add_cu_activated           = true;
+  self->ring_buffer                = NULL;
   self->reactivation_timer         = NULL;
   self->message_exchange_status_cb = NULL;
   self->message_exchange_ctx       = NULL;
@@ -151,6 +133,11 @@ ShipPairingConstruct(ShipPairing* self, const char* own_ship_id, const TlsCertif
 
   self->own_ship_id = StringCopy(own_ship_id);
   if (self->own_ship_id == NULL) {
+    return kEebusErrorMemoryAllocate;
+  }
+
+  self->ring_buffer = ShipPairingRingBufferCreate();
+  if (self->ring_buffer == NULL) {
     return kEebusErrorMemoryAllocate;
   }
 
@@ -195,6 +182,9 @@ void Destruct(ShipPairingObject* self) {
     EebusTimerDelete(ship_pairing->reactivation_timer);
     ship_pairing->reactivation_timer = NULL;
   }
+
+  ShipPairingRingBufferDelete(ship_pairing->ring_buffer);
+  ship_pairing->ring_buffer = NULL;
 
   StringDelete((char*)ship_pairing->own_ship_id);
   ship_pairing->own_ship_id = NULL;
@@ -292,49 +282,11 @@ bool ShipPairingIsCurveSupported(const ShipPairing* self, const char* curve) {
 }
 
 bool ShipPairingIsKnownDigest(const ShipPairing* self, const ShipPairingEntry* entry) {
-  for (size_t i = 0; i < SHIP_PAIRING_RING_BUFFER_SIZE; ++i) {
-    const ShipPairingRingEntry* const stored = &self->ring_buffer.entries[i];
-    if (stored->digest[0] == '\0') {
-      continue;
-    }
-
-    if ((strcmp(stored->alg, entry->alg) == 0) && (strcmp(stored->digest, entry->digest) == 0)) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-/**
- * @brief Copies a NUL terminated string into a fixed buffer, or empties it
- *
- * The values stored here have been validated against section 5.4 and cannot be
- * too long for their buffer; emptying it on overflow keeps that assumption from
- * turning into an unterminated string if it is ever wrong.
- */
-void ShipPairingCopyTo(char* dst, size_t dst_size, const char* src) {
-  const size_t size = (src == NULL) ? 0 : (strlen(src) + 1);
-
-  if ((size == 0) || (size > dst_size)) {
-    dst[0] = '\0';
-    return;
-  }
-
-  memcpy(dst, src, size);
+  return SHIP_PAIRING_RING_BUFFER_CONTAINS(self->ring_buffer, entry);
 }
 
 void ShipPairingAddDigest(ShipPairing* self, const ShipPairingEntry* entry) {
-  // Section 11.3: store at "next", then advance it, wrapping back to the first
-  // entry after the last.
-  ShipPairingRingEntry* const stored = &self->ring_buffer.entries[ShipPairingNextIndex(self)];
-
-  memset(stored, 0, sizeof(*stored));
-  ShipPairingCopyTo(stored->alg, sizeof(stored->alg), entry->alg);
-  ShipPairingCopyTo(stored->digest, sizeof(stored->digest), entry->digest);
-
-  const uint8_t next     = (self->ring_buffer.next == 0) ? 1 : self->ring_buffer.next;
-  self->ring_buffer.next = (next >= SHIP_PAIRING_RING_BUFFER_SIZE) ? 1 : (uint8_t)(next + 1);
+  SHIP_PAIRING_RING_BUFFER_ADD(self->ring_buffer, entry);
 }
 
 ShipPairingResult Evaluate(ShipPairingObject* self, const ShipPairingEntry* entry) {
@@ -542,11 +494,7 @@ bool HasTrustedPeer(const ShipPairingObject* self) {
 }
 
 static bool ShipPairingHasTrustedPeerLocked(const ShipPairing* ship_pairing) {
-  if (ship_pairing->ring_buffer.next == 0) {
-    return false;
-  }
-
-  return ship_pairing->ring_buffer.entries[ShipPairingCurrentIndex(ship_pairing)].digest[0] != '\0';
+  return SHIP_PAIRING_RING_BUFFER_HAS_CURRENT_ENTRY(ship_pairing->ring_buffer);
 }
 
 void GetRingBuffer(const ShipPairingObject* self, ShipPairingRingBuffer* ring_buffer) {
@@ -556,33 +504,8 @@ void GetRingBuffer(const ShipPairingObject* self, ShipPairingRingBuffer* ring_bu
 
   const ShipPairing* const ship_pairing = SHIP_PAIRING(self);
   EEBUS_MUTEX_LOCK(ship_pairing->mutex);
-  *ring_buffer = ship_pairing->ring_buffer;
+  SHIP_PAIRING_RING_BUFFER_COPY_TO(ship_pairing->ring_buffer, ring_buffer);
   EEBUS_MUTEX_UNLOCK(ship_pairing->mutex);
-}
-
-static bool ShipPairingRingEntryIsValid(const ShipPairingRingEntry* entry) {
-  if (entry->digest[0] == '\0') {
-    return entry->alg[0] == '\0';
-  }
-
-  // The bounded comparison includes the expected algorithm's NUL terminator.
-  if (memcmp(entry->alg, SHIP_PAIRING_ALG_HMAC_SHA256, sizeof(SHIP_PAIRING_ALG_HMAC_SHA256)) != 0) {
-    return false;
-  }
-
-  const size_t digits = SHIP_PAIRING_DIGEST_SIZE * 2;
-  if (entry->digest[digits] != '\0') {
-    return false;
-  }
-
-  for (size_t i = 0; i < digits; ++i) {
-    const char c = entry->digest[i];
-    if (!(((c >= '0') && (c <= '9')) || ((c >= 'A') && (c <= 'F')))) {
-      return false;
-    }
-  }
-
-  return true;
 }
 
 void SetRingBuffer(ShipPairingObject* self, const ShipPairingRingBuffer* ring_buffer) {
@@ -592,22 +515,10 @@ void SetRingBuffer(ShipPairingObject* self, const ShipPairingRingBuffer* ring_bu
     return;
   }
 
-  bool valid = ring_buffer->next <= SHIP_PAIRING_RING_BUFFER_SIZE;
-  for (size_t i = 0; i < SHIP_PAIRING_RING_BUFFER_SIZE; ++i) {
-    if (!valid) {
-      break;
-    }
-
-    valid = ShipPairingRingEntryIsValid(&ring_buffer->entries[i]);
-  }
-
   EEBUS_MUTEX_LOCK(ship_pairing->timer_mutex);
   EEBUS_MUTEX_LOCK(ship_pairing->mutex);
-  if (valid) {
-    ship_pairing->ring_buffer = *ring_buffer;
-  } else {
+  if (!SHIP_PAIRING_RING_BUFFER_COPY_FROM(ship_pairing->ring_buffer, ring_buffer)) {
     SHIP_PAIRING_DEBUG_PRINTF("%s(), discarding an invalid persisted ring buffer\n", __func__);
-    memset(&ship_pairing->ring_buffer, 0, sizeof(ship_pairing->ring_buffer));
   }
 
   // A restored pairing is a pairing: it is protected until the fifteen minutes

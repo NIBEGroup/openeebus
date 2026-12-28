@@ -79,9 +79,12 @@ static bool SetShipPairingRingBuffer(EebusServiceObject* self, const ShipPairing
 static bool SetShipPairingSecret(EebusServiceObject* self, const uint8_t* secret, size_t secret_size);
 static bool IsShipPairingEnabled(EebusServiceObject* self);
 static bool ActivateShipPairingAddCu(EebusServiceObject* self);
+static bool DeactivateShipPairingAddCu(EebusServiceObject* self);
 static void RegisterRemoteFingerprint(EebusServiceObject* self, const char* fingerprint);
 static EebusError
 RegisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint);
+static EebusError
+UnregisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint);
 
 static EebusError RestoreShipPairingPeer(EebusServiceObject* self, const char* ship_id, const char* fingerprint);
 bool GetShipPairingStatus(EebusServiceObject* self, EebusServiceShipPairingStatus* status);
@@ -102,29 +105,31 @@ static const EebusServiceInterface service_methods = {
         .on_peer_connected            = OnPeerConnected,
     },
 
-    .start                                    = Start,
-    .stop                                     = Stop,
-    .get_local_service                        = GetLocalService,
-    .get_local_device                         = GetLocalDevice,
-    .get_connection_state_with_ski            = GetConnectionStateWithSki,
-    .get_remote_service_details_with_ski      = GetRemoteServiceDetailsWithSki,
-    .register_remote_ski                      = RegisterRemoteSki,
-    .unregister_remote_ski                    = UnregisterRemoteSki,
-    .cancel_pairing_with_ski                  = CancelPairingWithSki,
-    .approve_pending_handshake_with_ski       = ApprovePendingHandshakeWithSki,
-    .get_pending_waiting_ms_with_ski          = GetPendingWaitingMsWithSki,
-    .set_pairing_possible                     = SetPairingPossible,
-    .get_local_ski                            = GetLocalSki,
-    .get_ship_pairing_ring_buffer             = GetShipPairingRingBuffer,
-    .set_ship_pairing_ring_buffer             = SetShipPairingRingBuffer,
-    .set_ship_pairing_secret                  = SetShipPairingSecret,
-    .is_ship_pairing_enabled                  = IsShipPairingEnabled,
-    .activate_ship_pairing_add_cu             = ActivateShipPairingAddCu,
-    .register_remote_fingerprint              = RegisterRemoteFingerprint,
-    .register_remote_fingerprint_with_ship_id = RegisterRemoteFingerprintWithShipId,
-    .restore_ship_pairing_peer                = RestoreShipPairingPeer,
-    .get_ship_pairing_status                  = GetShipPairingStatus,
-    .announce_ship_pairing_request            = AnnounceShipPairingRequest,
+    .start                                      = Start,
+    .stop                                       = Stop,
+    .get_local_service                          = GetLocalService,
+    .get_local_device                           = GetLocalDevice,
+    .get_connection_state_with_ski              = GetConnectionStateWithSki,
+    .get_remote_service_details_with_ski        = GetRemoteServiceDetailsWithSki,
+    .register_remote_ski                        = RegisterRemoteSki,
+    .unregister_remote_ski                      = UnregisterRemoteSki,
+    .cancel_pairing_with_ski                    = CancelPairingWithSki,
+    .approve_pending_handshake_with_ski         = ApprovePendingHandshakeWithSki,
+    .get_pending_waiting_ms_with_ski            = GetPendingWaitingMsWithSki,
+    .set_pairing_possible                       = SetPairingPossible,
+    .get_local_ski                              = GetLocalSki,
+    .get_ship_pairing_ring_buffer               = GetShipPairingRingBuffer,
+    .set_ship_pairing_ring_buffer               = SetShipPairingRingBuffer,
+    .set_ship_pairing_secret                    = SetShipPairingSecret,
+    .is_ship_pairing_enabled                    = IsShipPairingEnabled,
+    .activate_ship_pairing_add_cu               = ActivateShipPairingAddCu,
+    .deactivate_ship_pairing_add_cu             = DeactivateShipPairingAddCu,
+    .register_remote_fingerprint                = RegisterRemoteFingerprint,
+    .register_remote_fingerprint_with_ship_id   = RegisterRemoteFingerprintWithShipId,
+    .unregister_remote_fingerprint_with_ship_id = UnregisterRemoteFingerprintWithShipId,
+    .restore_ship_pairing_peer                  = RestoreShipPairingPeer,
+    .get_ship_pairing_status                    = GetShipPairingStatus,
+    .announce_ship_pairing_request              = AnnounceShipPairingRequest,
 };
 
 static EebusError ServiceConstruct(
@@ -446,12 +451,30 @@ bool ActivateShipPairingAddCu(EebusServiceObject* self) {
   return true;
 }
 
+bool DeactivateShipPairingAddCu(EebusServiceObject* self) {
+  ShipPairingObject* const pairing = SHIP_NODE_GET_SHIP_PAIRING(EEBUS_SERVICE(self)->ship_node);
+  if (pairing == NULL) {
+    return false;
+  }
+
+  if (SHIP_PAIRING_IS_ADD_CU_ACTIVATED(pairing)) {
+    SHIP_PAIRING_DEACTIVATE_ADD_CU(pairing);
+  }
+
+  return true;
+}
+
 void RegisterRemoteFingerprint(EebusServiceObject* self, const char* fingerprint) {
   SHIP_NODE_REGISTER_REMOTE_FINGERPRINT(EEBUS_SERVICE(self)->ship_node, fingerprint);
 }
 
 EebusError RegisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint) {
   return SHIP_NODE_REGISTER_REMOTE_FINGERPRINT_WITH_SHIP_ID(EEBUS_SERVICE(self)->ship_node, ship_id, fingerprint);
+}
+
+EebusError
+UnregisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint) {
+  return SHIP_NODE_UNREGISTER_REMOTE_FINGERPRINT_WITH_SHIP_ID(EEBUS_SERVICE(self)->ship_node, ship_id, fingerprint);
 }
 
 bool GetShipPairingStatus(EebusServiceObject* self, EebusServiceShipPairingStatus* status) {

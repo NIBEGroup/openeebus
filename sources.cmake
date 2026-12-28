@@ -45,6 +45,7 @@ set(SOURCES
   src/ship/ship_pairing/ship_pairing_entry.c
   src/ship/ship_pairing/ship_pairing_digest.c
   src/ship/ship_pairing/ship_pairing_request.c
+  src/ship/ship_pairing/ship_pairing_ring_buffer.c
   src/spine/binding/binding_manager.c
   src/spine/device/data_reader.c
   src/spine/device/device_local.c
@@ -229,6 +230,7 @@ set(HEADERS
   src/ship/api/ship_mdns_impl_interface.h
   src/ship/api/ship_pairing_entry.h
   src/ship/api/ship_pairing_interface.h
+  src/ship/api/ship_pairing_ring_buffer_interface.h
   src/ship/api/ship_connection_interface.h
   src/ship/model/ship_data_payload.h
   src/ship/model/ship_message.h
@@ -254,6 +256,7 @@ set(HEADERS
   src/ship/ship_pairing/ship_pairing_digest.h
   src/ship/ship_pairing/ship_pairing_request.h
   src/ship/ship_pairing/ship_pairing_request_internal.h
+  src/ship/ship_pairing/ship_pairing_ring_buffer.h
   src/ship/ship_connection/ship_connection.h
   src/ship/ship_connection/ship_connection_debug.h
   src/ship/ship_connection/ship_connection_internal.h

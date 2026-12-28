@@ -50,9 +50,13 @@ class EebusServiceGMockInterface : public ShipNodeReaderGMockInterface {
   virtual bool SetShipPairingSecret(EebusServiceObject* self, const uint8_t* secret, size_t secret_size)        = 0;
   virtual bool IsShipPairingEnabled(EebusServiceObject* self)                                                   = 0;
   virtual bool ActivateShipPairingAddCu(EebusServiceObject* self)                                               = 0;
+  virtual bool DeactivateShipPairingAddCu(EebusServiceObject* self)                                             = 0;
   virtual void RegisterRemoteFingerprint(EebusServiceObject* self, const char* fingerprint)                     = 0;
   virtual EebusError
   RegisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint)
+      = 0;
+  virtual EebusError
+  UnregisterRemoteFingerprintWithShipId(EebusServiceObject* self, const char* ship_id, const char* fingerprint)
       = 0;
   virtual EebusError RestoreShipPairingPeer(EebusServiceObject* self, const char* ship_id, const char* fingerprint) = 0;
   virtual bool GetShipPairingStatus(EebusServiceObject* self, EebusServiceShipPairingStatus* status)                = 0;
@@ -90,9 +94,14 @@ class EebusServiceGMock : public EebusServiceGMockInterface {
   MOCK_METHOD3(SetShipPairingSecret, bool(EebusServiceObject* self, const uint8_t* secret, size_t secret_size));
   MOCK_METHOD1(IsShipPairingEnabled, bool(EebusServiceObject* self));
   MOCK_METHOD1(ActivateShipPairingAddCu, bool(EebusServiceObject* self));
+  MOCK_METHOD1(DeactivateShipPairingAddCu, bool(EebusServiceObject* self));
   MOCK_METHOD2(RegisterRemoteFingerprint, void(EebusServiceObject* self, const char* fingerprint));
   MOCK_METHOD3(
       RegisterRemoteFingerprintWithShipId,
+      EebusError(EebusServiceObject* self, const char* ship_id, const char* fingerprint)
+  );
+  MOCK_METHOD3(
+      UnregisterRemoteFingerprintWithShipId,
       EebusError(EebusServiceObject* self, const char* ship_id, const char* fingerprint)
   );
   MOCK_METHOD3(RestoreShipPairingPeer, EebusError(EebusServiceObject*, const char*, const char*));

@@ -28,24 +28,11 @@
 #include <stdint.h>
 
 #include "src/ship/api/ship_pairing_entry.h"
+#include "src/ship/api/ship_pairing_ring_buffer_interface.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif  // __cplusplus
-
-/**
- * @brief Entries the ring buffer holds
- *
- * Section 11.2 requires at least ten. More would only make a replay that is
- * already implausible marginally harder, so ten it is.
- */
-#define SHIP_PAIRING_RING_BUFFER_SIZE 10
-
-/** @brief Longest algorithm identifier the ring buffer stores, with terminator */
-#define SHIP_PAIRING_ALG_BUF_SIZE 16
-
-/** @brief A digest as 64 hexadecimal digits, with terminator */
-#define SHIP_PAIRING_DIGEST_BUF_SIZE ((SHIP_PAIRING_DIGEST_SIZE * 2) + 1)
 
 /**
  * @brief Minutes without SHIP Message Exchange before addCu-requests are
@@ -113,41 +100,6 @@ typedef void (*OnShipPairingEnabledCallback)(bool enabled, void* ctx);
 
 /** @brief Reports whether SHIP Message Exchange is active */
 typedef bool (*ShipPairingMessageExchangeStatusCallback)(void* ctx);
-
-/**
- * @brief One entry of the ring buffer
- *
- * An entry is unset when its digest is empty. Only the algorithm and the digest
- * are stored: section 10.4 is explicit that the ring buffer is not a trust
- * store and exists solely to recognise a request that has been seen before.
- */
-typedef struct {
-  char alg[SHIP_PAIRING_ALG_BUF_SIZE];
-  char digest[SHIP_PAIRING_DIGEST_BUF_SIZE];
-} ShipPairingRingEntry;
-
-/**
- * @brief The ring buffer and its index, as they are persisted
- *
- * Section 11.2 requires both to be stored persistently. Nothing in this library
- * writes to a file system, so the integrator loads this at start up and saves
- * it whenever it changes, the same way it owns the SKI and SHIP ID of a
- * ServiceDetails. It holds no secret: the secret that verified a digest is not
- * part of it.
- *
- * The layout is plain characters and one octet, so it can be written to storage
- * and read back on any target without conversion.
- */
-typedef struct {
-  ShipPairingRingEntry entries[SHIP_PAIRING_RING_BUFFER_SIZE];
-  /**
-   * @brief Index the next accepted request is stored at, counting from 1
-   *
-   * Numbered as section 11.2 numbers it, so that the code can be read against
-   * the specification. Zero means the buffer has never been written.
-   */
-  uint8_t next;
-} ShipPairingRingBuffer;
 
 /**
  * @brief shippairing Interface
