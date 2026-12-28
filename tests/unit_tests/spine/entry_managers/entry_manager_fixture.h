@@ -102,6 +102,15 @@ class EntryManagerFixture : public ::testing::Test {
   /** Number of pairs that belong to the device */
   size_t EntriesOf(Device device) const;
 
+  /** Changes the role of the local server feature (initially server) or of the remote client feature (initially
+   * client) of a pair */
+  void SetServerRole(Pair pair, RoleType role) {
+    pairs_[pair].server.role = role;
+  }
+  void SetClientRole(Pair pair, RoleType role) {
+    pairs_[pair].client.role = role;
+  }
+
   std::unique_ptr<EventsManagerObject, decltype(&EventsManagerDelete)> events_manager_{nullptr, EventsManagerDelete};
   std::unique_ptr<DeviceLocalMock, decltype(&DeviceLocalMockDelete)> local_device_mock_{nullptr, DeviceLocalMockDelete};
   std::unique_ptr<DeviceRemoteMock, decltype(&DeviceRemoteMockDelete)> remote_device_mocks_[kDeviceCount]{
@@ -112,6 +121,7 @@ class EntryManagerFixture : public ::testing::Test {
  private:
   /** Local server feature */
   struct ServerFeature {
+    RoleType role = kRoleTypeServer;
     FeatureAddressPtr addr{nullptr, FeatureAddressDelete};
     std::unique_ptr<FeatureLocalMock, decltype(&FeatureLocalMockDelete)> mock{nullptr, FeatureLocalMockDelete};
   };
@@ -119,6 +129,7 @@ class EntryManagerFixture : public ::testing::Test {
   /** Remote client feature, with the device that owns it */
   struct ClientFeature {
     Device owner = kDeviceA;
+    RoleType role = kRoleTypeClient;
     FeatureAddressPtr addr{nullptr, FeatureAddressDelete};
     std::unique_ptr<FeatureRemoteMock, decltype(&FeatureRemoteMockDelete)> mock{nullptr, FeatureRemoteMockDelete};
   };

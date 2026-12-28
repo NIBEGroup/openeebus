@@ -61,6 +61,7 @@ void FeatureSetDescription(FeatureObject* self, const char* description);
 const char* FeatureToString(const FeatureObject* self);
 
 FunctionObject* FeatureGetFunction(const Feature* self, FeatureTypeType type);
+bool FeatureRoleMatch(const Feature* feature, RoleType role);
 bool FeatureParametersMatch(const Feature* feature, RoleType role, FeatureTypeType type);
 
 #ifdef __cplusplus

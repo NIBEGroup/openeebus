@@ -19,6 +19,7 @@
 
 #include "src/spine/binding/binding_manager.h"
 #include "src/spine/model/node_management_types.h"
+#include "tests/unit_tests/mocks/spine/entity/entity_remote_mock.h"
 #include "tests/unit_tests/spine/entry_managers/entry_manager_fixture.h"
 
 namespace {
@@ -161,4 +162,118 @@ TEST_F(BindingManagerEntriesTest, FailsCleanlyWhenAnAllocationFailsAnywhereWhile
   }
 
   EXPECT_GT(failures, 0);
+}
+
+TEST_F(BindingManagerEntriesTest, DoesNotLetADeviceDeleteTheBindingOfAnotherDevice) {
+  AddEntries({kPairA1, kPairB, kPairA2});
+
+  // B names the client address of A, which the request is free to do: the sender is what counts
+  const BindingManagementDeleteCallType request = {
+      .client_address = ClientAddr(kPairA1),
+      .server_address = ServerAddr(kPairA1),
+  };
+
+  EXPECT_EQ(BINDING_MANAGER_REMOVE_BINDING(manager_.get(), &request, RemoteDevice(kDeviceB)), kEebusErrorNoChange);
+
+  const BindingDataPtr data = CreateData(kDeviceA);
+  ExpectEntries(*data, {kPairA1, kPairA2});
+
+  // The binding of A is still there, so nobody else can take the server feature over
+  const BindingManagementRequestCallType takeover = {
+      .client_address      = ClientAddr(kPairB),
+      .server_address      = ServerAddr(kPairA1),
+      .server_feature_type = nullptr,
+  };
+
+  EXPECT_EQ(BINDING_MANAGER_ADD_BINDING(manager_.get(), RemoteDevice(kDeviceB), &takeover), kEebusErrorNoChange);
+}
+
+TEST_F(BindingManagerEntriesTest, DisconnectOfDeviceWithSpoofedAddressKeepsOtherDevicesBindings) {
+  AddEntries({kPairA1, kPairA2});
+
+  const FeatureAddressType* const client_addr = ClientAddr(kPairA1);
+
+  const EntityAddressType spoofed_addr = {
+      .device      = client_addr->device,
+      .entity      = client_addr->entity,
+      .entity_size = client_addr->entity_size,
+  };
+
+  std::unique_ptr<EntityRemoteMock, decltype(&EntityRemoteMockDelete)> entity_mock(
+      EntityRemoteMockCreate(),
+      EntityRemoteMockDelete
+  );
+
+  ASSERT_NE(entity_mock, nullptr);
+  EXPECT_CALL(*entity_mock->gmock, GetAddress(testing::_)).WillRepeatedly(testing::Return(&spoofed_addr));
+  EXPECT_CALL(*entity_mock->gmock, GetDevice(testing::_)).WillRepeatedly(testing::Return(RemoteDevice(kDeviceB)));
+
+  BINDING_MANAGER_REMOVE_ENTITY_BINDINGS(manager_.get(), ENTITY_REMOTE_OBJECT(entity_mock.get()));
+
+  const BindingDataPtr data = CreateData(kDeviceA);
+  ASSERT_NE(data, nullptr);
+  ExpectEntries(*data, {kPairA1, kPairA2});
+}
+
+TEST_F(BindingManagerEntriesTest, LetsADeviceDeleteItsOwnBinding) {
+  AddEntries({kPairA1, kPairB, kPairA2});
+
+  const BindingManagementDeleteCallType request = {
+      .client_address = ClientAddr(kPairA1),
+      .server_address = ServerAddr(kPairA1),
+  };
+
+  EXPECT_EQ(BINDING_MANAGER_REMOVE_BINDING(manager_.get(), &request, RemoteDevice(kDeviceA)), kEebusErrorOk);
+
+  const BindingDataPtr data_a = CreateData(kDeviceA);
+  ExpectEntries(*data_a, {kPairA2});
+
+  const BindingDataPtr data_b = CreateData(kDeviceB);
+  ExpectEntries(*data_b, {kPairB});
+}
+
+TEST_F(BindingManagerEntriesTest, RejectsABindingToAFeatureWithTheWrongRoleWhateverTheType) {
+  const BindingManagementRequestCallType request = {
+      .client_address      = ClientAddr(kPairA1),
+      .server_address      = ServerAddr(kPairA1),
+      .server_feature_type = nullptr,
+  };
+
+  SetServerRole(kPairA1, kRoleTypeClient);
+  EXPECT_EQ(BINDING_MANAGER_ADD_BINDING(manager_.get(), RemoteDevice(kDeviceA), &request), kEebusErrorNoChange);
+
+  SetServerRole(kPairA1, kRoleTypeServer);
+  SetClientRole(kPairA1, kRoleTypeServer);
+  EXPECT_EQ(BINDING_MANAGER_ADD_BINDING(manager_.get(), RemoteDevice(kDeviceA), &request), kEebusErrorNoChange);
+
+  const BindingDataPtr data = CreateData(kDeviceA);
+  ExpectEntries(*data, {});
+}
+
+TEST_F(BindingManagerEntriesTest, AcceptsABindingBetweenFeaturesWithTheSpecialRole) {
+  const BindingManagementRequestCallType request = {
+      .client_address      = ClientAddr(kPairA1),
+      .server_address      = ServerAddr(kPairA1),
+      .server_feature_type = nullptr,
+  };
+
+  SetServerRole(kPairA1, kRoleTypeSpecial);
+  SetClientRole(kPairA1, kRoleTypeSpecial);
+  EXPECT_EQ(BINDING_MANAGER_ADD_BINDING(manager_.get(), RemoteDevice(kDeviceA), &request), kEebusErrorOk);
+}
+
+TEST_F(BindingManagerEntriesTest, LetsADeviceDeleteItsBindingBetweenFeaturesWithTheSpecialRole) {
+  SetServerRole(kPairA1, kRoleTypeSpecial);
+  SetClientRole(kPairA1, kRoleTypeSpecial);
+  AddEntries({kPairA1});
+
+  const BindingManagementDeleteCallType request = {
+      .client_address = ClientAddr(kPairA1),
+      .server_address = ServerAddr(kPairA1),
+  };
+
+  EXPECT_EQ(BINDING_MANAGER_REMOVE_BINDING(manager_.get(), &request, RemoteDevice(kDeviceA)), kEebusErrorOk);
+
+  const BindingDataPtr data = CreateData(kDeviceA);
+  ExpectEntries(*data, {});
 }

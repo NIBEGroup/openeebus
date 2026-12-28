@@ -50,6 +50,12 @@ bool FeatureLinkRemoteDeviceMatch(const FeatureLink* self, const DeviceRemoteObj
 }
 
 bool FeatureLinkRemoteEntityMatch(const FeatureLink* self, const EntityRemoteObject* remote_entity) {
+  // Device addresses in discovery data are supplied by the peer.
+  // Match the authenticated device identity as well before removing its links.
+  if (!FeatureLinkRemoteDeviceMatch(self, ENTITY_REMOTE_GET_DEVICE(remote_entity))) {
+    return false;
+  }
+
   const EntityAddressType* const remote_entity_addr = ENTITY_GET_ADDRESS(ENTITY_OBJECT(remote_entity));
 
   const FeatureAddressType* const client_addr = FEATURE_GET_ADDRESS(FEATURE_OBJECT(self->client_feature));

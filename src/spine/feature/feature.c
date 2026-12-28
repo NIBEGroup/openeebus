@@ -107,13 +107,17 @@ FunctionObject* FeatureGetFunction(const Feature* self, FeatureTypeType type) {
   return NULL;
 }
 
-bool FeatureParametersMatch(const Feature* feature, RoleType role, FeatureTypeType type) {
+bool FeatureRoleMatch(const Feature* feature, RoleType role) {
   if (feature == NULL) {
     return false;
   }
 
   const RoleType feature_role = FEATURE_GET_ROLE(FEATURE_OBJECT(feature));
-  if ((feature_role != kRoleTypeSpecial) && (feature_role != role)) {
+  return (feature_role == kRoleTypeSpecial) || (feature_role == role);
+}
+
+bool FeatureParametersMatch(const Feature* feature, RoleType role, FeatureTypeType type) {
+  if (!FeatureRoleMatch(feature, role)) {
     return false;
   }
 

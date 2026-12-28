@@ -30,6 +30,7 @@ set(ENTRY_MANAGER_FIXTURE_SOURCES
 
   ${MOCKS_SOURCES_PATH}/spine/device/device_local_mock.cpp
   ${MOCKS_SOURCES_PATH}/spine/device/device_remote_mock.cpp
+  ${MOCKS_SOURCES_PATH}/spine/entity/entity_remote_mock.cpp
   ${MOCKS_SOURCES_PATH}/spine/feature/feature_local_mock.cpp
   ${MOCKS_SOURCES_PATH}/spine/feature/feature_remote_mock.cpp
 

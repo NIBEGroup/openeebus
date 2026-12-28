@@ -116,12 +116,15 @@ EebusError AddBinding(
     return kEebusErrorNoChange;
   }
 
-  if (data->server_feature_type != NULL) {
-    if (!FeatureParametersMatch(FEATURE(server_feature), kRoleTypeServer, *data->server_feature_type)) {
-      return kEebusErrorNoChange;
-    }
+  // The roles are always checked, the feature type only if the request has one
+  if (!FeatureRoleMatch(FEATURE(server_feature), kRoleTypeServer)
+      || !FeatureRoleMatch(FEATURE(client_feature), kRoleTypeClient)) {
+    return kEebusErrorNoChange;
+  }
 
-    if (!FeatureParametersMatch(FEATURE(client_feature), kRoleTypeClient, *data->server_feature_type)) {
+  if (data->server_feature_type != NULL) {
+    if (!FeatureParametersMatch(FEATURE(server_feature), kRoleTypeServer, *data->server_feature_type)
+        || !FeatureParametersMatch(FEATURE(client_feature), kRoleTypeClient, *data->server_feature_type)) {
       return kEebusErrorNoChange;
     }
   }
@@ -187,12 +190,19 @@ EebusError RemoveBinding(
     return kEebusErrorNoChange;
   }
 
-  if (FEATURE_GET_ROLE(FEATURE_OBJECT(server_feature)) != kRoleTypeServer) {
+  // The same role rule as when the binding is added, so a binding that could be added can also be removed
+  if (!FeatureRoleMatch(FEATURE(server_feature), kRoleTypeServer)) {
     return kEebusErrorNoChange;
   }
 
   FeatureLink* const binding = FeatureLinkContainerFind(&bm->binding_entries, &server_addr, &client_addr);
   if (binding == NULL) {
+    return kEebusErrorNoChange;
+  }
+
+  // The device address of the request is given by the sender, so it cannot tell whose binding it is:
+  // only the sender of the binding may delete it.
+  if (!FeatureLinkRemoteDeviceMatch(binding, remote_device)) {
     return kEebusErrorNoChange;
   }
 

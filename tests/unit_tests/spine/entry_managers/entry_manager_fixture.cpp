@@ -98,6 +98,9 @@ void EntryManagerFixture::SetUp() {
 
     pair.server.mock.reset(FeatureLocalMockCreate());
     EXPECT_CALL(*pair.server.mock->gmock, GetAddress(_)).WillRepeatedly(Return(pair.server.addr.get()));
+    EXPECT_CALL(*pair.server.mock->gmock, GetRole(_)).WillRepeatedly(Invoke([&pair](const FeatureObject*) {
+      return pair.server.role;
+    }));
 
     pair.client.owner = kFeaturePairsJson[i].owner;
     pair.client.addr  = ParseAddress(kFeaturePairsJson[i].client_json);
@@ -105,6 +108,9 @@ void EntryManagerFixture::SetUp() {
 
     pair.client.mock.reset(FeatureRemoteMockCreate());
     EXPECT_CALL(*pair.client.mock->gmock, GetAddress(_)).WillRepeatedly(Return(pair.client.addr.get()));
+    EXPECT_CALL(*pair.client.mock->gmock, GetRole(_)).WillRepeatedly(Invoke([&pair](const FeatureObject*) {
+      return pair.client.role;
+    }));
     EXPECT_CALL(*pair.client.mock->gmock, GetDevice(_)).WillRepeatedly(Return(RemoteDevice(pair.client.owner)));
     EXPECT_CALL(*pair.client.mock->gmock, GetEntity(_)).WillRepeatedly(Return(nullptr));
   }

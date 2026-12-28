@@ -19,6 +19,7 @@
 
 #include "src/spine/model/node_management_types.h"
 #include "src/spine/subscription/subscription_manager.h"
+#include "tests/unit_tests/mocks/spine/entity/entity_remote_mock.h"
 #include "tests/unit_tests/spine/entry_managers/entry_manager_fixture.h"
 
 namespace {
@@ -167,4 +168,102 @@ TEST_F(SubscriptionManagerEntriesTest, FailsCleanlyWhenAnAllocationFailsAnywhere
   }
 
   EXPECT_GT(failures, 0);
+}
+
+TEST_F(SubscriptionManagerEntriesTest, DoesNotLetADeviceDeleteTheSubscriptionOfAnotherDevice) {
+  AddEntries({kPairA1, kPairB, kPairA2});
+
+  // B names the client address of A, which the request is free to do: the sender is what counts
+  const SubscriptionManagementDeleteCallType request = {
+      .client_address = ClientAddr(kPairA1),
+      .server_address = ServerAddr(kPairA1),
+  };
+
+  EXPECT_EQ(
+      SUBSCRIPTION_MANAGER_REMOVE_SUBSCRIPTION(manager_.get(), RemoteDevice(kDeviceB), &request),
+      kEebusErrorNoChange
+  );
+
+  const SubscriptionDataPtr data = CreateData(kDeviceA);
+  ExpectEntries(*data, {kPairA1, kPairA2});
+}
+
+TEST_F(SubscriptionManagerEntriesTest, DisconnectOfDeviceWithSpoofedAddressKeepsOtherDevicesSubscriptions) {
+  AddEntries({kPairA1, kPairA2});
+
+  const FeatureAddressType* const client_addr = ClientAddr(kPairA1);
+
+  const EntityAddressType spoofed_addr = {
+      .device      = client_addr->device,
+      .entity      = client_addr->entity,
+      .entity_size = client_addr->entity_size,
+  };
+
+  std::unique_ptr<EntityRemoteMock, decltype(&EntityRemoteMockDelete)> entity_mock(
+      EntityRemoteMockCreate(),
+      EntityRemoteMockDelete
+  );
+
+  ASSERT_NE(entity_mock, nullptr);
+  EXPECT_CALL(*entity_mock->gmock, GetAddress(testing::_)).WillRepeatedly(testing::Return(&spoofed_addr));
+  EXPECT_CALL(*entity_mock->gmock, GetDevice(testing::_)).WillRepeatedly(testing::Return(RemoteDevice(kDeviceB)));
+
+  SUBSCRIPTION_MANAGER_REMOVE_ENTITY_SUBSCRIPTIONS(manager_.get(), ENTITY_REMOTE_OBJECT(entity_mock.get()));
+
+  const SubscriptionDataPtr data = CreateData(kDeviceA);
+  ASSERT_NE(data, nullptr);
+  ExpectEntries(*data, {kPairA1, kPairA2});
+}
+
+TEST_F(SubscriptionManagerEntriesTest, LetsADeviceDeleteItsOwnSubscription) {
+  AddEntries({kPairA1, kPairB, kPairA2});
+
+  const SubscriptionManagementDeleteCallType request = {
+      .client_address = ClientAddr(kPairA1),
+      .server_address = ServerAddr(kPairA1),
+  };
+
+  EXPECT_EQ(SUBSCRIPTION_MANAGER_REMOVE_SUBSCRIPTION(manager_.get(), RemoteDevice(kDeviceA), &request), kEebusErrorOk);
+
+  const SubscriptionDataPtr data_a = CreateData(kDeviceA);
+  ExpectEntries(*data_a, {kPairA2});
+
+  const SubscriptionDataPtr data_b = CreateData(kDeviceB);
+  ExpectEntries(*data_b, {kPairB});
+}
+
+TEST_F(SubscriptionManagerEntriesTest, RejectsASubscriptionToAFeatureWithTheWrongRoleWhateverTheType) {
+  const SubscriptionManagementRequestCallType request = {
+      .client_address      = ClientAddr(kPairA1),
+      .server_address      = ServerAddr(kPairA1),
+      .server_feature_type = nullptr,
+  };
+
+  SetServerRole(kPairA1, kRoleTypeClient);
+  EXPECT_EQ(
+      SUBSCRIPTION_MANAGER_ADD_SUBSCRIPTION(manager_.get(), RemoteDevice(kDeviceA), &request),
+      kEebusErrorNoChange
+  );
+
+  SetServerRole(kPairA1, kRoleTypeServer);
+  SetClientRole(kPairA1, kRoleTypeServer);
+  EXPECT_EQ(
+      SUBSCRIPTION_MANAGER_ADD_SUBSCRIPTION(manager_.get(), RemoteDevice(kDeviceA), &request),
+      kEebusErrorNoChange
+  );
+
+  const SubscriptionDataPtr data = CreateData(kDeviceA);
+  ExpectEntries(*data, {});
+}
+
+TEST_F(SubscriptionManagerEntriesTest, AcceptsASubscriptionBetweenFeaturesWithTheSpecialRole) {
+  const SubscriptionManagementRequestCallType request = {
+      .client_address      = ClientAddr(kPairA1),
+      .server_address      = ServerAddr(kPairA1),
+      .server_feature_type = nullptr,
+  };
+
+  SetServerRole(kPairA1, kRoleTypeSpecial);
+  SetClientRole(kPairA1, kRoleTypeSpecial);
+  EXPECT_EQ(SUBSCRIPTION_MANAGER_ADD_SUBSCRIPTION(manager_.get(), RemoteDevice(kDeviceA), &request), kEebusErrorOk);
 }

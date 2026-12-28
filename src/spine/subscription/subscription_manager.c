@@ -124,12 +124,15 @@ EebusError AddSubscription(
     return kEebusErrorNoChange;
   }
 
-  if (data->server_feature_type != NULL) {
-    if (!FeatureParametersMatch(FEATURE(server_feature), kRoleTypeServer, *data->server_feature_type)) {
-      return kEebusErrorNoChange;
-    }
+  // The roles are always checked, the feature type only if the request has one
+  if (!FeatureRoleMatch(FEATURE(server_feature), kRoleTypeServer)
+      || !FeatureRoleMatch(FEATURE(client_feature), kRoleTypeClient)) {
+    return kEebusErrorNoChange;
+  }
 
-    if (!FeatureParametersMatch(FEATURE(client_feature), kRoleTypeClient, *data->server_feature_type)) {
+  if (data->server_feature_type != NULL) {
+    if (!FeatureParametersMatch(FEATURE(server_feature), kRoleTypeServer, *data->server_feature_type)
+        || !FeatureParametersMatch(FEATURE(client_feature), kRoleTypeClient, *data->server_feature_type)) {
       return kEebusErrorNoChange;
     }
   }
@@ -200,6 +203,12 @@ EebusError RemoveSubscription(
 
   FeatureLink* const subscription = FeatureLinkContainerFind(&sm->subscription_entries, &server_addr, &client_addr);
   if (subscription == NULL) {
+    return kEebusErrorNoChange;
+  }
+
+  // The device address of the request is given by the sender, so it cannot tell whose subscription it is:
+  // only the sender of the subscription may delete it.
+  if (!FeatureLinkRemoteDeviceMatch(subscription, remote_device)) {
     return kEebusErrorNoChange;
   }
 
