@@ -1,5 +1,14 @@
 cmake_minimum_required(VERSION 3.15)
 
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/cli/eebus_cli_raw
+    ${EXECUTABLE_OUTPUT_PATH}/cli/eebus_cli_raw)
+
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/cli/eebus_cli_remote
+    ${EXECUTABLE_OUTPUT_PATH}/cli/eebus_cli_remote)
+
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/examples/demo_options
+    ${EXECUTABLE_OUTPUT_PATH}/examples/demo_options)
+
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/common/entity_address_list
     ${EXECUTABLE_OUTPUT_PATH}/common/entity_address_list)
 

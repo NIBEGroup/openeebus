@@ -49,10 +49,13 @@ def nodes_three(test_identities):
         hems = stack.enter_context(NodeProcess(
             HEMS_BINARY, HEMS_PORT, test_identities.heat_pump.ski,
             test_identities.hems.certificate, test_identities.hems.key,
-            extra_args=("--remote", test_identities.ev_charger.ski),
         ))
         assert hp.wait_for(SHIP_CONNECTED_MARKER, NODES_CONNECT_TIMEOUT), "HP: SHIP connection timeout"
         assert hems.wait_for(SHIP_CONNECTED_MARKER, NODES_CONNECT_TIMEOUT), "HEMS: first SHIP connection timeout"
+        # HEMS also trusts the EV charger, which starts after the first connection
+        hems.send(f"remote add {test_identities.ev_charger.ski}")
+        assert hems.wait_for(f"Remote {test_identities.ev_charger.ski} registration requested", NODES_CONNECT_TIMEOUT), \
+            "HEMS: remote add not confirmed"
         ev = stack.enter_context(NodeProcess(
             EV_BINARY, EV_PORT, test_identities.hems.ski,
             test_identities.ev_charger.certificate, test_identities.ev_charger.key,

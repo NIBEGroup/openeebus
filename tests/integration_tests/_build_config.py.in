@@ -1,0 +1,3 @@
+"""Build directory of the demos, written by CMake when the project is configured (see CMakeLists.txt)."""
+
+BUILD_DIR = "@CMAKE_BINARY_DIR@"

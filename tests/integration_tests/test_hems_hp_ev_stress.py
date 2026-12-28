@@ -54,12 +54,17 @@ def test_hems_hp_ev_stress(test_identities):
             hems = stack.enter_context(NodeProcess(
                 HEMS_BINARY, HEMS_PORT, test_identities.heat_pump.ski,
                 test_identities.hems.certificate, test_identities.hems.key,
-                extra_args=("--remote", test_identities.ev_charger.ski),
             ))
 
             connected_pair = (
                 hp.wait_for(SHIP_CONNECTED_MARKER, CONNECT_TIMEOUT) and
                 hems.wait_for(SHIP_CONNECTED_MARKER, CONNECT_TIMEOUT)
+            )
+
+            # HEMS also trusts the EV charger, which starts after the first connection
+            hems.send(f"remote add {test_identities.ev_charger.ski}")
+            connected_pair = connected_pair and hems.wait_for(
+                f"Remote {test_identities.ev_charger.ski} registration requested", CONNECT_TIMEOUT
             )
 
             ev = stack.enter_context(NodeProcess(

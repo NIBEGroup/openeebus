@@ -25,6 +25,8 @@
 #include <string.h>
 
 #include "evsrv.h"
+#include "examples/common/demo_options.h"
+#include "src/cli/eebus_cli.h"
 #include "src/common/string_util.h"
 #include "src/ship/tls_certificate/tls_certificate.h"
 
@@ -34,8 +36,8 @@ static EvsrvObject* evsrv = NULL;
 
 static void PrintUsage(void) {
   printf("Usage:\n");
-  printf("  ev_charger <server_port> <remote_ski> <certificate_file> <private_key_file> [role]\n");
-  printf("  role: \"client\", \"server\", or \"auto\" (default: auto)\n");
+  printf("  ev_charger <server_port> <remote_ski> <certificate_file> <private_key_file> [options]\n");
+  DemoOptionsPrintUsage();
 }
 
 static void GracefulTerminate(int signal) {
@@ -43,7 +45,7 @@ static void GracefulTerminate(int signal) {
 }
 
 static void MainLoop(void) {
-  char cmd[200] = "";
+  char cmd[EEBUS_CLI_BUFFER_SIZE] = "";
 
   signal(SIGINT, &GracefulTerminate);
   signal(SIGTERM, &GracefulTerminate);
@@ -60,7 +62,7 @@ static void MainLoop(void) {
 }
 
 int main(int argc, char** argv) {
-  if (argc < 5 || argc > 6) {
+  if (argc < 5) {
     PrintUsage();
     return -1;
   }
@@ -74,7 +76,12 @@ int main(int argc, char** argv) {
   const char* remote_ski = argv[2];
   const char* cert       = argv[3];
   const char* pkey       = argv[4];
-  const char* role       = (argc == 6) ? argv[5] : "auto";
+
+  DemoOptions options;
+  if (!DemoOptionsParse(argc, argv, 5, &options)) {
+    PrintUsage();
+    return -1;
+  }
 
   TlsCertificateObject* const tls_cert = TlsCertificateLoadX509KeyPair(cert, pkey);
   if (tls_cert == NULL) {
@@ -82,7 +89,7 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  evsrv = EvsrvOpen(port, role, tls_cert);
+  evsrv = EvsrvOpen(port, options.role, options.serial, tls_cert);
   if (evsrv == NULL) {
     printf("Failed to open EV Charger EEBUS service!\n");
     return -1;

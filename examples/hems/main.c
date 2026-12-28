@@ -24,7 +24,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "examples/common/demo_options.h"
 #include "examples/hems/hems.h"
+#include "src/cli/eebus_cli.h"
 #include "src/common/eebus_thread/eebus_thread.h"
 #include "src/common/string_util.h"
 #include "src/ship/tls_certificate/tls_certificate.h"
@@ -35,9 +37,8 @@ static HemsObject* hems = NULL;
 
 void PrintUsage() {
   printf("Usage:\n");
-  printf("  hems <port> <remote_ski> <cert> <pkey> [role] [--remote <ski>...]\n");
-  printf("  role: \"client\", \"server\", or \"auto\" (default: auto)\n");
-  printf("  --remote <ski>: register additional remote SKIs\n");
+  printf("  hems <port> <remote_ski> <cert> <pkey> [options]\n");
+  DemoOptionsPrintUsage();
 }
 
 void GracefulTerminate(int signal) {
@@ -45,7 +46,7 @@ void GracefulTerminate(int signal) {
 }
 
 void MainLoop() {
-  char cmd[200] = "";
+  char cmd[EEBUS_CLI_BUFFER_SIZE] = "";
 
   // Ctrl + C from the console
   signal(SIGINT, &GracefulTerminate);
@@ -79,12 +80,10 @@ int main(int argc, char** argv) {
   const char* const cert       = argv[3];
   const char* const pkey       = argv[4];
 
-  // argv[5] is optional role — only if it doesn't look like a flag
-  int extra_start  = 5;
-  const char* role = "auto";
-  if (argc > 5 && strncmp(argv[5], "--", 2) != 0) {
-    role        = argv[5];
-    extra_start = 6;
+  DemoOptions options;
+  if (!DemoOptionsParse(argc, argv, 5, &options)) {
+    PrintUsage();
+    return -1;
   }
 
   TlsCertificateObject* const tls_cert = TlsCertificateLoadX509KeyPair(cert, pkey);
@@ -93,20 +92,13 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  hems = HemsOpen(port, role, tls_cert);
+  hems = HemsOpen(port, options.role, options.serial, tls_cert);
   if (hems == NULL) {
     printf("Failed to open heat pump EEBUS service!\n");
     return -1;
   }
 
   HemsRegisterRemoteSki(hems, remote_ski);
-
-  // Register any additional remote SKIs passed as --remote <ski> pairs
-  for (int i = extra_start; i + 1 < argc; i += 2) {
-    if (strcmp(argv[i], "--remote") == 0) {
-      HemsRegisterRemoteSki(hems, argv[i + 1]);
-    }
-  }
 
   MainLoop();
 

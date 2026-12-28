@@ -71,6 +71,7 @@ static EebusError ResultError(
     const FeatureAddressType* sender_addr,
     const ErrorType* err
 );
+static EebusError Raw(SenderObject* self, const char* datagram);
 
 static const SenderInterface sender_methods = {
     .destruct         = Destruct,
@@ -84,6 +85,7 @@ static const SenderInterface sender_methods = {
     .call_unbind      = CallUnbind,
     .result_success   = ResultSuccess,
     .result_error     = ResultError,
+    .raw              = Raw,
 };
 
 static EebusError SenderMockConstruct(SenderMock* self);
@@ -202,4 +204,9 @@ EebusError ResultError(
 ) {
   SenderMock* const mock = SENDER_MOCK(self);
   return mock->gmock->ResultError(self, request_header, sender_addr, err);
+}
+
+EebusError Raw(SenderObject* self, const char* datagram) {
+  SenderMock* const mock = SENDER_MOCK(self);
+  return mock->gmock->Raw(self, datagram);
 }

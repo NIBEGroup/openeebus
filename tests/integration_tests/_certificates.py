@@ -22,6 +22,7 @@ class TestIdentities:
     heat_pump: NodeIdentity
     hems: NodeIdentity
     ev_charger: NodeIdentity
+    second_hems: NodeIdentity
 
 
 def _run_openssl(command: List[str], node: str) -> str:
@@ -81,4 +82,5 @@ def generate_test_identities() -> Iterator[TestIdentities]:
             heat_pump=_create_identity(openssl, root, "heat-pump"),
             hems=_create_identity(openssl, root, "hems"),
             ev_charger=_create_identity(openssl, root, "ev-charger"),
+            second_hems=_create_identity(openssl, root, "second-hems"),
         )

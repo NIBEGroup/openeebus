@@ -98,7 +98,8 @@ static const ServiceReaderInterface evsrv_methods = {
 };
 
 static EebusError EvsrvConstruct(Evsrv* self);
-static EebusError EvsrvStart(Evsrv* self, uint16_t port, const char* role, TlsCertificateObject* tls_certificate);
+static EebusError
+EvsrvStart(Evsrv* self, uint16_t port, const char* role, const char* serial, TlsCertificateObject* tls_certificate);
 static EebusError AddLpc(Evsrv* self, EntityLocalObject* entity_local);
 static EebusError AddLpp(Evsrv* self, EntityLocalObject* entity_local);
 static EebusError AddMpc(Evsrv* self, EntityLocalObject* entity_local);
@@ -234,18 +235,21 @@ static EebusError AddEvseEntity(Evsrv* self, DeviceLocalObject* device_local) {
   return kEebusErrorOk;
 }
 
-static EebusError EvsrvStart(Evsrv* self, uint16_t port, const char* role, TlsCertificateObject* tls_certificate) {
-  if (tls_certificate == NULL) {
+static EebusError
+EvsrvStart(Evsrv* self, uint16_t port, const char* role, const char* serial, TlsCertificateObject* tls_certificate) {
+  if ((tls_certificate == NULL) || (serial == NULL)) {
     return kEebusErrorInputArgument;
   }
 
-  self->cfg = EebusServiceConfigCreate("OpenEEBUS", "OpenEEBUS", "EV", "123456789", "ElectricVehicleSystem", port);
+  self->cfg = EebusServiceConfigCreate("OpenEEBUS", "OpenEEBUS", "EV", serial, "ElectricVehicleSystem", port);
   if (self->cfg == NULL) {
     return kEebusErrorInit;
   }
 
-  EebusServiceConfigSetAlternateIdentifier(self->cfg, "OpenEEBUS-EV-123456789");
-  EebusServiceConfigSetAlternateMdnsServiceName(self->cfg, "OpenEEBUS-EV-123456789");
+  char identifier[64];
+  snprintf(identifier, sizeof(identifier), "OpenEEBUS-EV-%s", serial);
+  EebusServiceConfigSetAlternateIdentifier(self->cfg, identifier);
+  EebusServiceConfigSetAlternateMdnsServiceName(self->cfg, identifier);
 
   const char* const mdns_service_name = getenv("EEBUS_MDNS_SERVICE_NAME");
   if (mdns_service_name != NULL && mdns_service_name[0] != '\0') {
@@ -271,7 +275,7 @@ static EebusError EvsrvStart(Evsrv* self, uint16_t port, const char* role, TlsCe
   return kEebusErrorOk;
 }
 
-EvsrvObject* EvsrvOpen(uint16_t port, const char* role, TlsCertificateObject* tls_certificate) {
+EvsrvObject* EvsrvOpen(uint16_t port, const char* role, const char* serial, TlsCertificateObject* tls_certificate) {
   Evsrv* const evsrv = (Evsrv*)EEBUS_MALLOC(sizeof(Evsrv));
   if (evsrv == NULL) {
     return NULL;
@@ -282,7 +286,7 @@ EvsrvObject* EvsrvOpen(uint16_t port, const char* role, TlsCertificateObject* tl
     return NULL;
   }
 
-  if (EvsrvStart(evsrv, port, role, tls_certificate) != kEebusErrorOk) {
+  if (EvsrvStart(evsrv, port, role, serial, tls_certificate) != kEebusErrorOk) {
     EvsrvClose(EVSRV_OBJECT(evsrv));
     return NULL;
   }

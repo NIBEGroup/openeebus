@@ -22,6 +22,7 @@ endif()
 target_sources(${PROJECT_NAME}
   PRIVATE
   main.c
+  ../common/demo_options.c
   evsrv.c
   cs_lpc_listener.c
   cs_lpp_listener.c

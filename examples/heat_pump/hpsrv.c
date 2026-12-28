@@ -115,7 +115,8 @@ static const ServiceReaderInterface hpsrv_methods = {
 };
 
 static EebusError HpsrvConstruct(Hpsrv* self);
-static EebusError HpsrvStart(Hpsrv* self, uint16_t port, const char* role, TlsCertificateObject* tls_certificate);
+static EebusError
+HpsrvStart(Hpsrv* self, uint16_t port, const char* role, const char* serial, TlsCertificateObject* tls_certificate);
 
 static EebusError AddLpc(Hpsrv* self, DeviceLocalObject* device_local, EntityLocalObject* entity_local);
 static EebusError AddLpp(Hpsrv* self, DeviceLocalObject* device_local, EntityLocalObject* entity_local);
@@ -492,17 +493,20 @@ static EebusError AddGridConnectionPointEntity(
   return kEebusErrorOk;
 }
 
-static EebusError HpsrvStart(Hpsrv* hpsrv, uint16_t port, const char* role, TlsCertificateObject* tls_certificate) {
-  if (tls_certificate == NULL) {
+static EebusError
+HpsrvStart(Hpsrv* hpsrv, uint16_t port, const char* role, const char* serial, TlsCertificateObject* tls_certificate) {
+  if ((tls_certificate == NULL) || (serial == NULL)) {
     return kEebusErrorInputArgument;
   }
 
-  hpsrv->cfg = EebusServiceConfigCreate("NIBE", "NIBE", "HeatPump", "123456789", "HeatGenerationSystem", port);
+  hpsrv->cfg = EebusServiceConfigCreate("NIBE", "NIBE", "HeatPump", serial, "HeatGenerationSystem", port);
   if (hpsrv->cfg == NULL) {
     return kEebusErrorOther;
   }
 
-  EebusServiceConfigSetAlternateIdentifier(hpsrv->cfg, "NIBE-HeatPump-123456789");
+  char identifier[64];
+  snprintf(identifier, sizeof(identifier), "NIBE-HeatPump-%s", serial);
+  EebusServiceConfigSetAlternateIdentifier(hpsrv->cfg, identifier);
   const char* const mdns_service_name = getenv("EEBUS_MDNS_SERVICE_NAME");
   if (mdns_service_name != NULL && mdns_service_name[0] != '\0') {
     EebusServiceConfigSetAlternateMdnsServiceName(hpsrv->cfg, mdns_service_name);
@@ -515,6 +519,7 @@ static EebusError HpsrvStart(Hpsrv* hpsrv, uint16_t port, const char* role, TlsC
   }
 
   EEBUS_CLI_SET_PAIRING(hpsrv->cli, hpsrv->service, tls_certificate, EebusServiceConfigGetShipId(hpsrv->cfg));
+  EEBUS_CLI_SET_REMOTE(hpsrv->cli, hpsrv->service);
 
   printf("Starting with SKI = %s\n", EEBUS_SERVICE_GET_LOCAL_SKI(hpsrv->service));
 
@@ -548,7 +553,7 @@ static EebusError HpsrvStart(Hpsrv* hpsrv, uint16_t port, const char* role, TlsC
   return kEebusErrorOk;
 }
 
-HpsrvObject* HpsrvOpen(uint16_t port, const char* role, TlsCertificateObject* tls_certificate) {
+HpsrvObject* HpsrvOpen(uint16_t port, const char* role, const char* serial, TlsCertificateObject* tls_certificate) {
   Hpsrv* const hpsrv = (Hpsrv*)EEBUS_MALLOC(sizeof(Hpsrv));
   if (hpsrv == NULL) {
     return NULL;
@@ -560,7 +565,7 @@ HpsrvObject* HpsrvOpen(uint16_t port, const char* role, TlsCertificateObject* tl
     return NULL;
   }
 
-  if (HpsrvStart(hpsrv, port, role, tls_certificate) != kEebusErrorOk) {
+  if (HpsrvStart(hpsrv, port, role, serial, tls_certificate) != kEebusErrorOk) {
     HpsrvClose(HPSRV_OBJECT(hpsrv));
     return NULL;
   }

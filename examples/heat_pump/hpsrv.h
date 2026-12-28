@@ -42,10 +42,11 @@ struct HpsrvObject {
  * @brief Create the EEBUS Heat Pump Service instance
  * @param port Port to be used in mDNS server
  * @param role Role "client", "server" or "auto" to be used in SHIP connection
+ * @param serial Serial number of the device, a part of its SPINE device address and of its identifiers
  * @param tls_certificate TLS Certificate object containing the certificate and private key
  * @return Pointer to the EEBUS Heat Pump Service instance
  */
-HpsrvObject* HpsrvOpen(uint16_t port, const char* role, TlsCertificateObject* tls_certificate);
+HpsrvObject* HpsrvOpen(uint16_t port, const char* role, const char* serial, TlsCertificateObject* tls_certificate);
 
 static inline void HpsrvClose(HpsrvObject* hpsrv) {
   if (hpsrv != NULL) {

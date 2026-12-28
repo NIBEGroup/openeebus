@@ -42,10 +42,11 @@ struct HemsObject {
  * @brief Open the EEBUS Home Energy Management System Service
  * @param port Port to be used in mDNS server
  * @param role Role "client", "server" or "auto" to be used in SHIP connection
+ * @param serial Serial number of the device, a part of its SPINE device address and of its identifiers
  * @param tls_certificate TLS Certificate object containing the certificate and private key
  * @return Pointer to the EEBUS Home Energy Management System Service instance
  */
-HemsObject* HemsOpen(uint16_t port, const char* role, TlsCertificateObject* tls_certificate);
+HemsObject* HemsOpen(uint16_t port, const char* role, const char* serial, TlsCertificateObject* tls_certificate);
 
 static inline void HemsClose(HemsObject* hpsrv) {
   if (hpsrv != NULL) {

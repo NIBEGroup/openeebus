@@ -105,6 +105,7 @@ static EebusError ResultError(
     const FeatureAddressType* sender_addr,
     const ErrorType* err
 );
+static EebusError Raw(SenderObject* self, const char* datagram);
 
 static const SenderInterface sender_methods = {
     .destruct         = Destruct,
@@ -118,6 +119,7 @@ static const SenderInterface sender_methods = {
     .call_unbind      = CallUnbind,
     .result_success   = ResultSuccess,
     .result_error     = ResultError,
+    .raw              = Raw,
 };
 
 static void SenderConstruct(Sender* self, DataWriterObject* writer);
@@ -232,6 +234,24 @@ EebusError SendSpineMessage(
   EEBUS_FREE((void*)msg);
   EEBUS_FREE(p_cmd);
 
+  return kEebusErrorOk;
+}
+
+EebusError Raw(SenderObject* self, const char* datagram) {
+  Sender* const sender = SENDER(self);
+
+  if (datagram == NULL) {
+    return kEebusErrorInputArgumentNull;
+  }
+
+  if (sender->writer == NULL) {
+    return kEebusErrorInit;
+  }
+
+  SENDER_DEBUG_PRINTF("%s: sending %s\n", __func__, datagram);
+
+  // The same call as SendSpineMessage() makes, the message counter of the sender is not used
+  DATA_WRITER_WRITE_MESSAGE(sender->writer, (const uint8_t*)datagram, strlen(datagram) + 1);
   return kEebusErrorOk;
 }
 

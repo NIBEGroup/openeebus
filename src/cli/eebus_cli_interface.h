@@ -149,6 +149,20 @@ struct EebusCliInterface {
       const char* ship_id
   );
   /**
+   * @brief Set the raw datagram command handler (only built with EEBUS_CLI_RAW, otherwise it stays unset)
+   * @param self Pointer to the EEBUS CLI instance
+   * @param service Service instance; NULL to tear down the handler
+   * @note The service is borrowed and must outlive the CLI handler.
+   */
+  void (*set_raw)(EebusCliObject* self, EebusServiceObject* service);
+  /**
+   * @brief Set the remote devices command handler: "remote add <ski>" and "remote remove <ski>"
+   * @param self Pointer to the EEBUS CLI instance
+   * @param service Service instance; NULL to tear down the handler
+   * @note The service is borrowed and must outlive the CLI handler.
+   */
+  void (*set_remote)(EebusCliObject* self, EebusServiceObject* service);
+  /**
    * @brief Handle the command passed as a string
    * @param self Pointer to the EEBUS CLI handler instance
    * @param cmd Command string to be handled
@@ -240,6 +254,16 @@ struct EebusCliObject {
  */
 #define EEBUS_CLI_SET_PAIRING(obj, service, tls_certificate, ship_id) \
   (EEBUS_CLI_INTERFACE(obj)->set_pairing(obj, service, tls_certificate, ship_id))
+
+/**
+ * @brief EEBUS CLI Set Raw caller definition
+ */
+#define EEBUS_CLI_SET_RAW(obj, service) (EEBUS_CLI_INTERFACE(obj)->set_raw(obj, service))
+
+/**
+ * @brief EEBUS CLI Set Remote caller definition
+ */
+#define EEBUS_CLI_SET_REMOTE(obj, service) (EEBUS_CLI_INTERFACE(obj)->set_remote(obj, service))
 
 /**
  * @brief EEBUS CLI Handle Cmd caller definition

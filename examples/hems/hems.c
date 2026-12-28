@@ -233,17 +233,20 @@ EebusError AddMaMgcp(Hems* self, DeviceLocalObject* device_local, EntityLocalObj
   return kEebusErrorOk;
 }
 
-EebusError HemsStart(Hems* hems, uint16_t port, const char* role, TlsCertificateObject* tls_certificate) {
-  if (tls_certificate == NULL) {
+EebusError
+HemsStart(Hems* hems, uint16_t port, const char* role, const char* serial, TlsCertificateObject* tls_certificate) {
+  if ((tls_certificate == NULL) || (serial == NULL)) {
     return kEebusErrorInputArgument;
   }
 
-  hems->cfg = EebusServiceConfigCreate("OpenEEBUS", "OpenEEBUS", "HEMS", "123456789", "EnergyManagementSystem", port);
+  hems->cfg = EebusServiceConfigCreate("OpenEEBUS", "OpenEEBUS", "HEMS", serial, "EnergyManagementSystem", port);
   if (hems->cfg == NULL) {
     return kEebusErrorInit;
   }
 
-  EebusServiceConfigSetAlternateIdentifier(hems->cfg, "OpenEEBUS-HEMS-123456789");
+  char identifier[64];
+  snprintf(identifier, sizeof(identifier), "OpenEEBUS-HEMS-%s", serial);
+  EebusServiceConfigSetAlternateIdentifier(hems->cfg, identifier);
   const char* const mdns_service_name = getenv("EEBUS_MDNS_SERVICE_NAME");
   if (mdns_service_name != NULL && mdns_service_name[0] != '\0') {
     EebusServiceConfigSetAlternateMdnsServiceName(hems->cfg, mdns_service_name);
@@ -258,6 +261,8 @@ EebusError HemsStart(Hems* hems, uint16_t port, const char* role, TlsCertificate
   }
 
   EEBUS_CLI_SET_PAIRING(hems->cli, hems->service, tls_certificate, EebusServiceConfigGetShipId(hems->cfg));
+  EEBUS_CLI_SET_RAW(hems->cli, hems->service);
+  EEBUS_CLI_SET_REMOTE(hems->cli, hems->service);
 
   printf("Starting with SKI = %s\n", EEBUS_SERVICE_GET_LOCAL_SKI(hems->service));
 
@@ -305,7 +310,7 @@ EebusError HemsStart(Hems* hems, uint16_t port, const char* role, TlsCertificate
   return kEebusErrorOk;
 }
 
-HemsObject* HemsOpen(uint16_t port, const char* role, TlsCertificateObject* tls_certificate) {
+HemsObject* HemsOpen(uint16_t port, const char* role, const char* serial, TlsCertificateObject* tls_certificate) {
   Hems* const hems = (Hems*)EEBUS_MALLOC(sizeof(Hems));
   if (hems == NULL) {
     return NULL;
@@ -317,7 +322,7 @@ HemsObject* HemsOpen(uint16_t port, const char* role, TlsCertificateObject* tls_
     return NULL;
   }
 
-  if (HemsStart(hems, port, role, tls_certificate) != kEebusErrorOk) {
+  if (HemsStart(hems, port, role, serial, tls_certificate) != kEebusErrorOk) {
     HemsClose(HEMS_OBJECT(hems));
     return NULL;
   }

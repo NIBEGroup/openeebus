@@ -4,12 +4,20 @@ if(NOT OPTION_INTEGRATION_TESTS)
   return()
 endif()
 
-# The close-timing and SIMOPEN modules consume debug output from the library.
-target_compile_definitions(openeebus PRIVATE EEBUS_SERVICE_DEBUG=1 SHIP_NODE_DEBUG=1)
+# The close-timing and SIMOPEN modules consume debug output from the library. The foreign binding delete module reads
+# the datagrams the sender sends (SENDER_DEBUG) to get the addresses of the features.
+target_compile_definitions(openeebus PRIVATE EEBUS_SERVICE_DEBUG=1 SHIP_NODE_DEBUG=1 SENDER_DEBUG=1)
 
 find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 
 set(ITEST_VENV_DIR "${CMAKE_CURRENT_BINARY_DIR}/itest_venv")
+
+# The tests start the demos from the build directory of this project: they read it from this generated module
+configure_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/_build_config.py.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/_build_config.py"
+  @ONLY
+)
 set(ITEST_REQUIREMENTS "${CMAKE_CURRENT_SOURCE_DIR}/requirements.txt")
 if(WIN32)
   set(ITEST_PYTHON "${ITEST_VENV_DIR}/Scripts/python.exe")
@@ -49,12 +57,14 @@ set(ITEST_LIST
   hems_hp_ev
   hems_hp_ev_stress
   close_timing
+  foreign_binding_delete
 )
 
 foreach(ITEST_NAME ${ITEST_LIST})
   math(EXPR ITEST_HEMS_PORT "${ITEST_PORT_BASE} + (${ITEST_INDEX} * 10)")
   math(EXPR ITEST_HP_PORT "${ITEST_HEMS_PORT} + 2")
   math(EXPR ITEST_EV_PORT "${ITEST_HEMS_PORT} + 4")
+  math(EXPR ITEST_HEMS2_PORT "${ITEST_HEMS_PORT} + 6")
 
   set(ITEST_LABELS integration)
   set(ITEST_TIMEOUT 600)
@@ -84,6 +94,9 @@ foreach(ITEST_NAME ${ITEST_LIST})
     "EEBUS_HEMS_PORT=${ITEST_HEMS_PORT}"
     "EEBUS_HP_PORT=${ITEST_HP_PORT}"
     "EEBUS_EV_PORT=${ITEST_EV_PORT}"
+    "EEBUS_HEMS2_PORT=${ITEST_HEMS2_PORT}"
+    "PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR}"
+    "EEBUS_CLI_BUFFER_SIZE=${OPTION_CLI_BUFFER_SIZE}"
     "EEBUS_INTEGRATION_INSTANCE=${ITEST_NAME}"
   )
 

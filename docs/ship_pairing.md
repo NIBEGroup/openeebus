@@ -113,7 +113,7 @@ Paired by a request:       yes
 ```
 
 Classic SKI trust remains available through the startup `remote_ski` argument
-and HEMS's `--remote` option. For a peer with a configured certificate
+and the `remote add <ski>` CLI command of the examples. For a peer with a configured certificate
 fingerprint, that fingerprint is verified on every incoming and outgoing
 connection, even when its SKI is known.
 

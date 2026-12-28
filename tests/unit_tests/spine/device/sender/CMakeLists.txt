@@ -52,6 +52,7 @@ target_sources(
   sender_call_unbind_test.cpp
   sender_result_success_test.cpp
   sender_result_error_test.cpp
+  sender_raw_test.cpp
 )
 
 target_include_directories(

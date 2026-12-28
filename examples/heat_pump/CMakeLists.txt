@@ -24,6 +24,7 @@ endif()
 target_sources(${PROJECT_NAME}
     PRIVATE
     main.c
+    ../common/demo_options.c
     hpsrv.c
     cs_lpc_listener.c
     cs_lpc_approver.c

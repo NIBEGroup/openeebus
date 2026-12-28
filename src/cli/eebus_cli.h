@@ -36,6 +36,13 @@
  * pairing stop
  * pairing status
  *
+ * Remote devices (register with EEBUS_CLI_SET_REMOTE first):
+ * remote add <ski>
+ * remote remove <ski>
+ *
+ * Raw datagram (only if built with EEBUS_CLI_RAW, register with EEBUS_CLI_SET_RAW first):
+ * raw <remote_ski> <datagram>   // the datagram is the rest of the line, sent as it is
+ *
  * CS LPC:
  * cs_lpc set power_limit 3500.5 false true
  * cs_lpc get power_limit
@@ -180,6 +187,14 @@
 
 #include "src/cli/eebus_cli_interface.h"
 #include "src/common/eebus_malloc.h"
+
+/**
+ * @brief Size of the buffer for one command line of the CLI, set with the OPTION_CLI_BUFFER_SIZE build option
+ * @note A longer line is cut by fgets() and the rest is read as the next command
+ */
+#ifndef EEBUS_CLI_BUFFER_SIZE
+#define EEBUS_CLI_BUFFER_SIZE 200
+#endif  // EEBUS_CLI_BUFFER_SIZE
 
 #ifdef __cplusplus
 extern "C" {

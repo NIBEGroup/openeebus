@@ -19,6 +19,7 @@
  */
 
 #include <stdio.h>
+#include <string.h>
 
 #include "src/cli/eebus_cli.h"
 #include "src/cli/eebus_cli_cem_ohpcf.h"
@@ -30,6 +31,8 @@
 #include "src/cli/eebus_cli_ma_mpc.h"
 #include "src/cli/eebus_cli_mu_mpc.h"
 #include "src/cli/eebus_cli_pairing.h"
+#include "src/cli/eebus_cli_raw.h"
+#include "src/cli/eebus_cli_remote.h"
 #include "src/common/array_util.h"
 #include "src/common/eebus_errors.h"
 #include "src/common/eebus_malloc.h"
@@ -63,6 +66,10 @@ struct EebusCli {
   EebusCliHandlerObject* ma_mgcp_cli;
   /** SHIP Pairing Service CLI instance to deal with */
   EebusCliHandlerObject* pairing_cli;
+  /** Raw datagram CLI instance to deal with, only with EEBUS_CLI_RAW */
+  EebusCliHandlerObject* raw_cli;
+  /** Remote devices CLI instance to deal with */
+  EebusCliHandlerObject* remote_cli;
 };
 
 #define EEBUS_CLI(obj) ((EebusCli*)(obj))
@@ -89,6 +96,8 @@ static void SetPairing(
     const TlsCertificateObject* tls_certificate,
     const char* ship_id
 );
+static void SetRaw(EebusCliObject* self, EebusServiceObject* service);
+static void SetRemote(EebusCliObject* self, EebusServiceObject* service);
 static void HandleCmd(const EebusCliObject* self, char* cmd);
 
 static const EebusCliInterface eebus_cli_methods = {
@@ -104,6 +113,8 @@ static const EebusCliInterface eebus_cli_methods = {
     .set_gcp_mgcp         = SetGcpMgcp,
     .set_ma_mgcp          = SetMaMgcp,
     .set_pairing          = SetPairing,
+    .set_raw              = SetRaw,
+    .set_remote           = SetRemote,
     .handle_cmd           = HandleCmd,
 };
 
@@ -124,6 +135,8 @@ EebusError EebusCliConstruct(EebusCli* self) {
   self->gcp_mgcp_cli         = NULL;
   self->ma_mgcp_cli          = NULL;
   self->pairing_cli          = NULL;
+  self->raw_cli              = NULL;
+  self->remote_cli           = NULL;
 
   return kEebusErrorOk;
 }
@@ -144,6 +157,12 @@ EebusCliObject* EebusCliCreate(void) {
 
 void Destruct(EebusCliObject* self) {
   EebusCli* const eebus_cli = EEBUS_CLI(self);
+
+  RemoteCliDelete(eebus_cli->remote_cli);
+  eebus_cli->remote_cli = NULL;
+
+  RawCliDelete(eebus_cli->raw_cli);
+  eebus_cli->raw_cli = NULL;
 
   PairingCliDelete(eebus_cli->pairing_cli);
   eebus_cli->pairing_cli = NULL;
@@ -302,10 +321,70 @@ static void SetPairing(
   }
 }
 
+void SetRaw(EebusCliObject* self, EebusServiceObject* service) {
+  EebusCli* const eebus_cli = EEBUS_CLI(self);
+
+  RawCliDelete(eebus_cli->raw_cli);
+  eebus_cli->raw_cli = NULL;
+
+  if (service != NULL) {
+    eebus_cli->raw_cli = RawCliCreate(service);
+  }
+}
+
+void SetRemote(EebusCliObject* self, EebusServiceObject* service) {
+  EebusCli* const eebus_cli = EEBUS_CLI(self);
+
+  RemoteCliDelete(eebus_cli->remote_cli);
+  eebus_cli->remote_cli = NULL;
+
+  if (service != NULL) {
+    eebus_cli->remote_cli = RemoteCliCreate(service);
+  }
+}
+
+/**
+ * @brief Handles "raw <remote_ski> <datagram>": the datagram is the rest of the line, spaces included
+ */
+static void HandleRawCmd(const EebusCli* self, char* cmd, const char* delimiters) {
+  if (self->raw_cli == NULL) {
+    printf("raw CLI handler not set\n");
+    return;
+  }
+
+  const char* tokens[3] = {NULL};
+  size_t num_tokens     = 0;
+  char* p               = NULL;
+
+  tokens[num_tokens++] = StringToken(cmd, delimiters, &p);
+  tokens[num_tokens++] = StringToken(NULL, delimiters, &p);
+
+  // StringToken() cut the ski at the delimiter, what follows it is the datagram as it was typed
+  if ((tokens[1] != NULL) && (p != NULL)) {
+    size_t len = strlen(p);
+    while ((len > 0) && ((p[len - 1] == '\n') || (p[len - 1] == '\r'))) {
+      p[--len] = '\0';
+    }
+
+    if (len > 0) {
+      tokens[num_tokens++] = p;
+    }
+  }
+
+  EEBUS_CLI_HANDLER_HANDLE_CMD(self->raw_cli, tokens, num_tokens);
+}
+
 void HandleCmd(const EebusCliObject* self, char* cmd) {
   const EebusCli* const eebus_cli = EEBUS_CLI(self);
 
   static const char delimiters[] = " \t\n";
+
+  // The datagram of the raw command can have spaces: it must not be split into tokens
+  const char* const first_token = cmd + strspn(cmd, delimiters);
+  if ((strcspn(first_token, delimiters) == 3) && (strncmp(first_token, "raw", 3) == 0)) {
+    HandleRawCmd(eebus_cli, cmd, delimiters);
+    return;
+  }
 
   const char* tokens[10] = {NULL};
   size_t num_tokens      = 0;
@@ -347,6 +426,8 @@ void HandleCmd(const EebusCliObject* self, char* cmd) {
     handler = eebus_cli->ma_mgcp_cli;
   } else if (strcmp(tokens[0], "pairing") == 0) {
     handler = eebus_cli->pairing_cli;
+  } else if (strcmp(tokens[0], "remote") == 0) {
+    handler = eebus_cli->remote_cli;
   } else {
     printf("Unknown command: %s\n", tokens[0]);
     return;

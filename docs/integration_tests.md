@@ -121,6 +121,11 @@ The three-node stress module is `tests/integration_tests/test_hems_hp_ev_stress.
 Both three-node modules have the CTest label `three_node`; stress modules also
 have `stress`, and close timing has `debug_flags`. All have `integration`.
 
+The tests start the demos from the build directory that CMake wrote to
+`tests/integration_tests/_build_config.py` when it configured the project (CTest adds that folder to `PYTHONPATH`).
+When pytest is started by hand without it, they start the demos from `<repo>/build`; to use the build directory of
+another configuration, put its `tests/integration_tests` folder on `PYTHONPATH`.
+
 On Windows, replace `build/tests/integration_tests/itest_venv/bin/python` in the direct
 pytest commands with `build/tests/integration_tests/itest_venv/Scripts/python.exe`.
 
@@ -141,6 +146,36 @@ so setup cost is paid once per file rather than once per test.
 | `test_close_timing.py` | Service shutdown timing | 1 (debug flags required) |
 | `test_hems_hp_ev.py` | Three-node MPC/LPC and EV disconnect | 4 |
 | `test_hems_hp_ev_stress.py` | Three-node MPC/LPC and shutdown stress | 1 |
+| `test_foreign_binding_delete.py` | A device cannot delete the binding of another device (heat pump + two HEMS) | 2 |
+
+### Foreign binding delete test
+
+`test_foreign_binding_delete.py` starts one heat pump and two HEMS. The first HEMS controls the heat pump. The second
+HEMS sends binding deletes that name the bindings of the first one as the ones to delete, and the test checks that the
+first HEMS can still write to the heat pump.
+
+The second HEMS runs with another `--serial`, so that it has its own SPINE device address. It sends the
+deletes with the `raw` CLI command, which sends a datagram to a connected node exactly as it is typed (see below).
+The test takes the feature addresses from the bind requests the first HEMS logged, which is why the library is built
+with `SENDER_DEBUG` for the integration tests.
+
+### The `raw` CLI command
+
+```
+raw <remote_ski> <datagram>
+```
+
+The datagram is the rest of the line, spaces included, and nothing is built, parsed or checked: it can be broken on
+purpose, for the tests of how a node handles unexpected messages. `_spine_datagrams.py` has helpers to build
+datagrams and to read the ones a node logged. The message counter is not filled in: the helpers hand out counters
+from a range far above the ones the nodes use.
+
+The command exists only if the library is built with `OPTION_INTEGRATION_TESTS=ON`, and only the `hems` demo
+registers it (`EEBUS_CLI_SET_RAW`). It runs under the lock of the local device, like the other sends.
+
+A command line has to fit the command line buffer of the demos. `OPTION_CLI_BUFFER_SIZE` sets it (default 200, and
+2048 if `OPTION_INTEGRATION_TESTS=ON` is set when the build directory is first configured). A longer line is cut by
+`fgets()` and its rest is read as another command, so the helper fails if a command does not fit.
 
 ### Close-timing test
 

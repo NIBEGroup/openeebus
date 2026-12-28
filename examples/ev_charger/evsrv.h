@@ -40,10 +40,11 @@ struct EvsrvObject {
  * @brief Open the EEBUS EV Charger Service
  * @param port Port to be used in mDNS server
  * @param role Role "client", "server" or "auto"
+ * @param serial Serial number of the device, a part of its SPINE device address and of its identifiers
  * @param tls_certificate TLS Certificate object
  * @return Pointer to the EV Charger Service instance, or NULL on failure
  */
-EvsrvObject* EvsrvOpen(uint16_t port, const char* role, TlsCertificateObject* tls_certificate);
+EvsrvObject* EvsrvOpen(uint16_t port, const char* role, const char* serial, TlsCertificateObject* tls_certificate);
 
 static inline void EvsrvClose(EvsrvObject* evsrv) {
   if (evsrv != NULL) {

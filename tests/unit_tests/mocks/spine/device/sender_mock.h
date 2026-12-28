@@ -82,6 +82,7 @@ class SenderGMockInterface {
       const FeatureAddressType* sender_addr,
       const ErrorType* err
   ) = 0;
+  virtual EebusError Raw(SenderObject* self, const char* datagram) = 0;
 };
 
 class SenderGMock : public SenderGMockInterface {
@@ -110,6 +111,7 @@ class SenderGMock : public SenderGMockInterface {
   MOCK_METHOD3(CallUnbind, EebusError(SenderObject*, const FeatureAddressType*, const FeatureAddressType*));
   MOCK_METHOD3(ResultSuccess, EebusError(SenderObject*, const HeaderType*, const FeatureAddressType*));
   MOCK_METHOD4(ResultError, EebusError(SenderObject*, const HeaderType*, const FeatureAddressType*, const ErrorType*));
+  MOCK_METHOD2(Raw, EebusError(SenderObject*, const char*));
 };
 
 typedef struct SenderMock {

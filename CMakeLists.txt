@@ -23,6 +23,15 @@ option(OPTION_MDNS_USE_AVAHI_CLIENT "Enable mDNS avahi-client implementation" OF
 option(OPTION_OPENEEBUS_TESTS "Enable openeebus tests to be built with the project" OFF)
 option(OPTION_INTEGRATION_TESTS "Enable pytest-based integration tests" OFF)
 
+# Size of the buffer for one command line of the CLI (EEBUS_CLI_BUFFER_SIZE, see src/cli/eebus_cli.h). The integration
+# tests send whole datagrams through the CLI, which need more room than the default.
+if(OPTION_INTEGRATION_TESTS)
+  set(CLI_BUFFER_SIZE_DEFAULT 2048)
+else()
+  set(CLI_BUFFER_SIZE_DEFAULT 200)
+endif()
+set(OPTION_CLI_BUFFER_SIZE ${CLI_BUFFER_SIZE_DEFAULT} CACHE STRING "Size of the buffer for one command line of the CLI")
+
 # SHIP WebSocket/HTTP transport backend: LIBWEBSOCKETS (default) or NATIVE_WEBSOCKETS.
 # Its default lives in src/ship/websocket/websocket_sources.cmake (included
 # below via sources.cmake); the check here only needs to know, before that
@@ -189,6 +198,23 @@ if(WIN32)
     ${PROJECT_NAME}
     PUBLIC
       src/ship/tls_certificate/applink.c
+  )
+endif()
+
+# Public: the demos size the buffer of their command line with it
+target_compile_definitions(
+  ${PROJECT_NAME}
+  PUBLIC
+    EEBUS_CLI_BUFFER_SIZE=${OPTION_CLI_BUFFER_SIZE}
+)
+
+# The "raw" CLI command sends a datagram to a peer as it is. Only the integration tests need it.
+# Its source file is added by sources.cmake, here only the definition that enables it is set.
+if(OPTION_INTEGRATION_TESTS)
+  target_compile_definitions(
+    ${PROJECT_NAME}
+    PRIVATE
+      EEBUS_CLI_RAW
   )
 endif()
 

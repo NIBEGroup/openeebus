@@ -36,6 +36,9 @@ class SenderTestSuite : public testing::Test {
   static inline SenderObject* GetSender() {
     return sender_.get();
   }
+  static inline DataWriterMock* GetWriterMock() {
+    return writer_mock_.get();
+  }
 
  protected:
   static void ExpectMessageWrite(const std::string_view& msg);

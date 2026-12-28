@@ -14,6 +14,7 @@ set(SOURCES
   src/cli/eebus_cli_ma_mgcp.c
   src/cli/eebus_cli_gcp_mgcp.c
   src/cli/eebus_cli_pairing.c
+  src/cli/eebus_cli_remote.c
   src/cli/eebus_cli_remote_arg.c
   src/common/debug.c
   src/common/eebus_device_info.c
@@ -173,6 +174,12 @@ list(APPEND SOURCES ${EEBUS_DATE_TIME_SOURCES})
 list(APPEND SOURCES ${EEBUS_DATA_SOURCES})
 list(APPEND SOURCES ${EEBUS_WEBSOCKET_SOURCES})
 
+# The "raw" CLI command sends a datagram to a peer as it is. Only the integration tests need it, and the
+# product has to define EEBUS_CLI_RAW itself to enable it (the root CMakeLists.txt does it for this option)
+if(OPTION_INTEGRATION_TESTS)
+  list(APPEND SOURCES src/cli/eebus_cli_raw.c)
+endif()
+
 set(HEADERS
   src/cli/eebus_cli.h
   src/cli/eebus_cli_compressor_ohpcf.h
@@ -186,6 +193,8 @@ set(HEADERS
   src/cli/eebus_cli_ma_mgcp.h
   src/cli/eebus_cli_gcp_mgcp.h
   src/cli/eebus_cli_pairing.h
+  src/cli/eebus_cli_raw.h
+  src/cli/eebus_cli_remote.h
   src/cli/eebus_cli_remote_arg.h
   src/common/api/eebus_mutex_interface.h
   src/common/api/eebus_queue_interface.h

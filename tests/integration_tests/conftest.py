@@ -12,8 +12,15 @@ from pytest_html import extras as html_extras
 
 from _certificates import TestIdentities, generate_test_identities
 
-ROOT      = Path(__file__).parent.parent.parent
-BUILD_DIR = ROOT / "build"
+ROOT = Path(__file__).parent.parent.parent
+
+# The demos come from the build directory that CMake wrote to _build_config.py when it configured the project
+# (CTest adds its folder to PYTHONPATH). Without it (pytest started by hand) they come from <repo>/build.
+try:
+    from _build_config import BUILD_DIR as _CONFIGURED_BUILD_DIR
+    BUILD_DIR = Path(_CONFIGURED_BUILD_DIR)
+except ImportError:
+    BUILD_DIR = ROOT / "build"
 
 HP_BINARY   = str(BUILD_DIR / "heat_pump")
 HEMS_BINARY = str(BUILD_DIR / "hems")
@@ -22,6 +29,7 @@ EV_BINARY   = str(BUILD_DIR / "ev_charger")
 HP_PORT   = int(os.environ.get("EEBUS_HP_PORT", "4712"))
 HEMS_PORT = int(os.environ.get("EEBUS_HEMS_PORT", "4710"))
 EV_PORT   = int(os.environ.get("EEBUS_EV_PORT", "4714"))
+HEMS2_PORT = int(os.environ.get("EEBUS_HEMS2_PORT", "4716"))
 
 SHIP_CONNECTED_MARKER = "Remote SKI connected"
 NODES_CONNECT_TIMEOUT = 120.0
@@ -42,7 +50,7 @@ def test_identities():
 
 
 def _cmd(binary: str, port: int, remote_ski: str, cert: str, key: str, extra_args: tuple = ()) -> list:
-    base = [binary, str(port), remote_ski, cert, key, "auto", *extra_args]
+    base = [binary, str(port), remote_ski, cert, key, *extra_args]
     return ([_STDBUF, "-oL"] + base) if _STDBUF else base
 
 
@@ -209,8 +217,9 @@ def make_three_node_group(identities: TestIdentities):
         hems = stack.enter_context(NodeProcess(
             HEMS_BINARY, HEMS_PORT, identities.heat_pump.ski,
             identities.hems.certificate, identities.hems.key,
-            extra_args=("--remote", identities.ev_charger.ski),
         ))
+        hems.send(f"remote add {identities.ev_charger.ski}")
+        assert hems.wait_for(f"Remote {identities.ev_charger.ski} registration requested", 30), "HEMS: remote add not confirmed"
         ev = stack.enter_context(NodeProcess(
             EV_BINARY, EV_PORT, identities.hems.ski,
             identities.ev_charger.certificate, identities.ev_charger.key,

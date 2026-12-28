@@ -109,6 +109,15 @@ struct SenderInterface {
       const FeatureAddressType* sender_addr,
       const ErrorType* err
   );
+  /**
+   * @brief Send the string as it is, without building, parsing or checking a datagram
+   * @param self Pointer to the sender instance
+   * @param datagram String to be sent. The sender does not look at it, a header, a message counter and a payload
+   *        all have to be in it, or can be left out on purpose
+   * @return kEebusErrorOk if the string was passed to the data writer
+   * @note It is meant for the tests of how a peer handles unexpected or broken messages, not for the use cases
+   */
+  EebusError (*raw)(SenderObject* self, const char* datagram);
 };
 
 /**
@@ -178,6 +187,11 @@ struct SenderObject {
  * @brief Sender Call Unbind caller definition
  */
 #define SEND_CALL_UNBIND(obj, sender_addr, dest_addr) (SENDER_INTERFACE(obj)->call_unbind(obj, sender_addr, dest_addr))
+
+/**
+ * @brief Sender Write Raw caller definition
+ */
+#define SEND_RAW(obj, datagram) (SENDER_INTERFACE(obj)->raw(obj, datagram))
 
 /**
  * @brief Sender Result Success caller definition
