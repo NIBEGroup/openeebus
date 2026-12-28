@@ -42,6 +42,7 @@ static void SetWriteExpiryCallback(FeatureLocalObject* self, PendingWriteRequest
 static EebusError TryApproveWrite(FeatureLocalObject* self, const char* ski, MsgCounterType msg_cnt);
 static EebusError DenyWrite(FeatureLocalObject* self, const char* ski, MsgCounterType msg_cnt, const ErrorType* err);
 static void CleanRemoteDeviceCaches(FeatureLocalObject* self, const DeviceAddressType* remote_addr, const char* ski);
+static void CleanRemoteEntityCaches(FeatureLocalObject* self, const EntityAddressType* remote_addr);
 static void* DataCopy(const FeatureLocalObject* self, FunctionType function_type);
 static EebusError UpdateData(
     FeatureLocalObject* self,
@@ -103,6 +104,7 @@ static const FeatureLocalInterface feature_local_methods = {
     .try_approve_write                     = TryApproveWrite,
     .deny_write                            = DenyWrite,
     .clean_remote_device_caches            = CleanRemoteDeviceCaches,
+    .clean_remote_entity_caches            = CleanRemoteEntityCaches,
     .data_copy                             = DataCopy,
     .update_data                           = UpdateData,
     .set_data                              = SetData,
@@ -233,6 +235,11 @@ EebusError DenyWrite(FeatureLocalObject* self, const char* ski, MsgCounterType m
 void CleanRemoteDeviceCaches(FeatureLocalObject* self, const DeviceAddressType* remote_addr, const char* ski) {
   FeatureLocalMock* const mock = FEATURE_LOCAL_MOCK(self);
   mock->gmock->CleanRemoteDeviceCaches(self, remote_addr, ski);
+}
+
+void CleanRemoteEntityCaches(FeatureLocalObject* self, const EntityAddressType* remote_addr) {
+  FeatureLocalMock* const mock = FEATURE_LOCAL_MOCK(self);
+  mock->gmock->CleanRemoteEntityCaches(self, remote_addr);
 }
 
 void* DataCopy(const FeatureLocalObject* self, FunctionType function_type) {

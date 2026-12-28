@@ -41,6 +41,7 @@ void FeatureAddressContainerDestruct(FeatureAddressContainer* self);
 void FeatureAddressContainerAdd(FeatureAddressContainer* self, const FeatureAddressType* addr);
 void FeatureAddressContainerRemove(FeatureAddressContainer* self, const FeatureAddressType* addr);
 void FeatureAddressContainerRemoveForDevice(FeatureAddressContainer* self, const char* device);
+void FeatureAddressContainerRemoveForEntity(FeatureAddressContainer* self, const EntityAddressType* entity_addr);
 const FeatureAddressType*
 FeatureAddressContainerFind(const FeatureAddressContainer* self, const FeatureAddressType* addr);
 size_t FeatureAddressContainerGetSize(const FeatureAddressContainer* self);

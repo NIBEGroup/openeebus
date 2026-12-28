@@ -76,6 +76,7 @@ void FeatureLocalCleanRemoteDeviceCaches(
     const DeviceAddressType* remote_addr,
     const char* ski
 );
+void FeatureLocalCleanRemoteEntityCaches(FeatureLocalObject* self, const EntityAddressType* remote_addr);
 void* FeatureLocalDataCopy(const FeatureLocalObject* self, FunctionType function_type);
 EebusError FeatureLocalUpdateData(
     FeatureLocalObject* self,

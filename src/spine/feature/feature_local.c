@@ -63,6 +63,7 @@ static const FeatureLocalInterface feature_local_methods = {
      .try_approve_write                      = FeatureLocalTryApproveWrite,
      .deny_write                             = FeatureLocalDenyWrite,
      .clean_remote_device_caches             = FeatureLocalCleanRemoteDeviceCaches,
+     .clean_remote_entity_caches             = FeatureLocalCleanRemoteEntityCaches,
      .data_copy                              = FeatureLocalDataCopy,
      .update_data                            = FeatureLocalUpdateData,
      .set_data                               = FeatureLocalSetData,
@@ -314,6 +315,13 @@ void FeatureLocalCleanRemoteDeviceCaches(
   FeatureAddressContainerRemoveForDevice(&fl->subscriptions, remote_addr->device);
   FeatureAddressContainerRemoveForDevice(&fl->bindings, remote_addr->device);
   PENDING_REPLY_CONTAINER_REMOVE_FOR_DEVICE(fl->pending_replies, remote_addr->device);
+}
+
+void FeatureLocalCleanRemoteEntityCaches(FeatureLocalObject* self, const EntityAddressType* remote_addr) {
+  FeatureLocal* const fl = FEATURE_LOCAL(self);
+
+  FeatureAddressContainerRemoveForEntity(&fl->subscriptions, remote_addr);
+  FeatureAddressContainerRemoveForEntity(&fl->bindings, remote_addr);
 }
 
 EebusError FunctionUpdateNotifySubscribers(

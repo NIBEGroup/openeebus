@@ -123,6 +123,9 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/spine/subscription
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/spine/function
     ${EXECUTABLE_OUTPUT_PATH}/spine/function)
 
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/spine/node_management/node_management_detailed_discovery
+    ${EXECUTABLE_OUTPUT_PATH}/spine/node_management/node_management_detailed_discovery)
+
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/spine/node_management/node_management_remote
     ${EXECUTABLE_OUTPUT_PATH}/spine/node_management/node_management_remote)
 

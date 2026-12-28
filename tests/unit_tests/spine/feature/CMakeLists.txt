@@ -42,6 +42,8 @@ target_sources(
   ${MAIN_PROJ_SOURCES_PATH}/spine/events/events.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/node_management/node_management.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/node_management/node_management_detailed_discovery.c
+  ${MAIN_PROJ_SOURCES_PATH}/spine/node_management/node_management_remote.c
+  ${MAIN_PROJ_SOURCES_PATH}/spine/feature/feature_remote.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/node_management/node_management_subscription.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/node_management/node_management_binding.c
   ${MAIN_PROJ_SOURCES_PATH}/spine/node_management/node_management_usecase.c

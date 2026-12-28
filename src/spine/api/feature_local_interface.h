@@ -91,6 +91,7 @@ struct FeatureLocalInterface {
   EebusError (*try_approve_write)(FeatureLocalObject* self, const char* ski, MsgCounterType msg_cnt);
   EebusError (*deny_write)(FeatureLocalObject* self, const char* ski, MsgCounterType msg_cnt, const ErrorType* err);
   void (*clean_remote_device_caches)(FeatureLocalObject* self, const DeviceAddressType* remote_addr, const char* ski);
+  void (*clean_remote_entity_caches)(FeatureLocalObject* self, const EntityAddressType* remote_addr);
   void* (*data_copy)(const FeatureLocalObject* self, FunctionType function_type);
   EebusError (*update_data)(
       FeatureLocalObject* self,
@@ -199,6 +200,12 @@ struct FeatureLocalObject {
  */
 #define FEATURE_LOCAL_CLEAN_REMOTE_DEVICE_CACHES(obj, remote_addr, ski) \
   (FEATURE_LOCAL_INTERFACE(obj)->clean_remote_device_caches(obj, remote_addr, ski))
+
+/**
+ * @brief Feature Local Clean Remote Entity Caches caller definition
+ */
+#define FEATURE_LOCAL_CLEAN_REMOTE_ENTITY_CACHES(obj, remote_addr) \
+  (FEATURE_LOCAL_INTERFACE(obj)->clean_remote_entity_caches(obj, remote_addr))
 
 /**
  * @brief Feature Local Data Copy caller definition
