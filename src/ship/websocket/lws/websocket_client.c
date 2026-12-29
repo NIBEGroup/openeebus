@@ -37,7 +37,8 @@ struct WebsocketClient {
   EebusThreadObject* thread;
 
   char* uri;
-  const char* address;
+  const char* host;     // Host of the URI
+  const char* address;  // Address to connect to, NULL for the host of the URI
   const char* path;
   int port;
   const TlsCertificateObject* tls_cert;
@@ -63,6 +64,7 @@ static const WebsocketInterface websocket_client_methods = {
 static EebusError WebsocketClientConstruct(
     WebsocketClient* self,
     const char* uri,
+    const char* address,
     const TlsCertificateObject* tls_cert,
     const char* remote_ski,
     const char* remote_fingerprint,
@@ -83,6 +85,7 @@ WebsocketClientServiceCallback(struct lws* wsi, enum lws_callback_reasons reason
 EebusError WebsocketClientConstruct(
     WebsocketClient* self,
     const char* uri,
+    const char* address,
     const TlsCertificateObject* tls_cert,
     const char* remote_ski,
     const char* remote_fingerprint,
@@ -97,7 +100,8 @@ EebusError WebsocketClientConstruct(
   self->thread = NULL;
 
   self->uri                = StringCopy(uri);
-  self->address            = NULL;
+  self->host               = NULL;
+  self->address            = StringCopy(address);
   self->path               = NULL;
   self->port               = 0;
   self->tls_cert           = tls_cert;
@@ -114,7 +118,8 @@ EebusError WebsocketClientConstruct(
     return ret;
   }
 
-  if ((self->uri == NULL) || ((remote_ski != NULL) && (self->remote_ski == NULL))
+  if ((self->uri == NULL) || ((address != NULL) && (self->address == NULL))
+      || ((remote_ski != NULL) && (self->remote_ski == NULL))
       || ((remote_fingerprint != NULL) && (self->remote_fingerprint == NULL))) {
     return kEebusErrorMemoryAllocate;
   }
@@ -172,13 +177,13 @@ struct lws_client_connect_info* WebsocketClientConnectInfoCreate(WebsocketClient
   static const int kSslConnectionCfg
       = LCCSCF_USE_SSL | LCCSCF_ALLOW_SELFSIGNED | LCCSCF_SKIP_SERVER_CERT_HOSTNAME_CHECK;
 
-  info->address                   = self->address;
+  info->address                   = (self->address != NULL) ? self->address : self->host;
   info->port                      = self->port;
   info->path                      = self->path;
   info->context                   = ws->lws_ctx;
   info->ssl_connection            = kSslConnectionCfg;
-  info->host                      = info->address;
-  info->origin                    = info->address;
+  info->host                      = self->host;  // Also the server name (SNI)
+  info->origin                    = self->host;
   info->ietf_version_or_minus_one = -1;
   info->protocol                  = self->protocols[0].name;
   info->pwsi                      = &ws->wsi;
@@ -270,7 +275,7 @@ EebusError WebsocketClientParse(WebsocketClient* self) {
   const char* path     = NULL;
   const char* protocol = NULL;
 
-  if (ParseUri(self->uri, &protocol, &self->address, &self->port, &path)) {
+  if (ParseUri(self->uri, &protocol, &self->host, &self->port, &path)) {
     WEBSOCKET_DEBUG_PRINTF("%s(), error parsing uri\n", __func__);
     return kEebusErrorParse;
   }
@@ -326,11 +331,12 @@ WebsocketObject* WebsocketClientOpen(
     WebsocketCallback cb,
     void* ctx
 ) {
-  return WebsocketClientOpenWithFingerprint(uri, tls_cert, remote_ski, NULL, cb, ctx);
+  return WebsocketClientOpenWithFingerprint(uri, NULL, tls_cert, remote_ski, NULL, cb, ctx);
 }
 
 WebsocketObject* WebsocketClientOpenWithFingerprint(
     const char* uri,
+    const char* address,
     const TlsCertificateObject* tls_cert,
     const char* remote_ski,
     const char* remote_fingerprint,
@@ -342,7 +348,7 @@ WebsocketObject* WebsocketClientOpenWithFingerprint(
     return NULL;
   }
 
-  EebusError ret = WebsocketClientConstruct(ws, uri, tls_cert, remote_ski, remote_fingerprint, cb, ctx);
+  EebusError ret = WebsocketClientConstruct(ws, uri, address, tls_cert, remote_ski, remote_fingerprint, cb, ctx);
   if (ret != kEebusErrorOk) {
     WebsocketDelete(WEBSOCKET_OBJECT(ws));
     return NULL;
@@ -371,6 +377,9 @@ void Destruct(WebsocketObject* self) {
     StringDelete(ws->uri);
     ws->uri = NULL;
   }
+
+  StringDelete((char*)ws->address);
+  ws->address = NULL;
 
   if (ws->remote_ski != NULL) {
     StringDelete((char*)ws->remote_ski);

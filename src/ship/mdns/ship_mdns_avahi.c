@@ -56,11 +56,20 @@ static const uint16_t kShipPairingUnusedPort = 1;
 typedef struct Mdns Mdns;
 
 typedef struct ActiveResolveEntry ActiveResolveEntry;
-/** Tracks a single pending AvahiServiceResolver */
+/**
+ * Tracks the AvahiServiceResolver of a service instance found on one interface and protocol
+ *
+ * A resolver is kept open until the instance is removed: this is how Avahi reports changed service data, see
+ * avahi_service_browser_new(). The browser itself does not report that the host of an instance has a new address.
+ */
 struct ActiveResolveEntry {
   /** The AvahiServiceResolver for this resolve */
   AvahiServiceResolver* service_resolver;
-  /** The MdnsEntry being resolved */
+  /** Whether service_resolver has found the service, anything it reports after that is a change */
+  bool is_resolved;
+  /** The protocol the instance was found with, the interface is part of the entry */
+  AvahiProtocol protocol;
+  /** The service data reported last, not valid until the first report */
   MdnsEntry* entry;
   /** The owning Mdns instance */
   Mdns* owner;
@@ -94,7 +103,6 @@ struct Mdns {
   void* context;
 
   Vector* active_resolves;
-  Vector* found_entries;
 
   EebusThreadObject* thread;
 
@@ -160,13 +168,15 @@ static const ShipMdnsInterface mdns_methods = {
 static void MdnsFreeClientObjects(Mdns* self);
 static void MdnsNotifyFoundPairingEntries(Mdns* self);
 
-static ActiveResolveEntry* MdnsActiveResolveEntryCreate(Mdns* owner, MdnsEntry* entry) {
+static ActiveResolveEntry* MdnsActiveResolveEntryCreate(Mdns* owner, MdnsEntry* entry, AvahiProtocol protocol) {
   ActiveResolveEntry* const resolve = (ActiveResolveEntry*)EEBUS_MALLOC(sizeof(ActiveResolveEntry));
   if (resolve == NULL) {
     return NULL;
   }
 
   resolve->service_resolver = NULL;
+  resolve->is_resolved      = false;
+  resolve->protocol         = protocol;
   resolve->entry            = entry;
   resolve->owner            = owner;
 
@@ -236,25 +246,14 @@ static void MdnsVectorDelete(Vector* vector) {
   }
 }
 
-static bool MdnsHasMatchingEntry(const Mdns* self, const MdnsEntry* candidate) {
-  if ((self == NULL) || (self->found_entries == NULL) || (candidate == NULL)) {
-    return false;
-  }
+static bool MdnsIsRemoteEntry(const Mdns* self, const MdnsEntry* entry) {
+  return MdnsEntryIsValid(entry) && (strcmp(entry->ski, self->ski) != 0);
+}
 
-  const char* const candidate_ski = MdnsEntryGetSki(candidate);
-  if ((candidate_ski == NULL) || (candidate_ski[0] == '\0')) {
-    return false;
-  }
-
-  const size_t found_count = VectorGetSize(self->found_entries);
-  for (size_t i = 0; i < found_count; ++i) {
-    MdnsEntry* const existing = (MdnsEntry*)VectorGetElement(self->found_entries, i);
-    if (existing == NULL) {
-      continue;
-    }
-
-    const char* const existing_ski = MdnsEntryGetSki(existing);
-    if ((existing_ski != NULL) && (existing_ski[0] != '\0') && (strcmp(candidate_ski, existing_ski) == 0)) {
+static bool MdnsHasMatchingEntry(const Vector* entries, const MdnsEntry* candidate) {
+  for (size_t i = 0; i < VectorGetSize(entries); ++i) {
+    const MdnsEntry* const existing = (const MdnsEntry*)VectorGetElement(entries, i);
+    if (strcmp(candidate->ski, existing->ski) == 0) {
       return true;
     }
   }
@@ -262,21 +261,37 @@ static bool MdnsHasMatchingEntry(const Mdns* self, const MdnsEntry* candidate) {
   return false;
 }
 
-static void MdnsNotifyFoundEntries(const Mdns* self) {
-  const size_t found_count = VectorGetSize(self->found_entries);
+static void MdnsCopyFoundEntries(const Mdns* self, Vector* entries, bool with_address) {
+  for (size_t i = 0; i < VectorGetSize(self->active_resolves); ++i) {
+    const ActiveResolveEntry* const resolve = (const ActiveResolveEntry*)VectorGetElement(self->active_resolves, i);
 
-  MDNS_DEBUG_PRINTF("Number of found entries: %zu\n", found_count);
+    const MdnsEntry* const entry = resolve->entry;
+    if (((entry->address != NULL) != with_address) || !MdnsIsRemoteEntry(self, entry)
+        || MdnsHasMatchingEntry(entries, entry)) {
+      continue;
+    }
 
-  Vector* const copy = VectorCreateWithDeallocator(MdnsEntryDeallocator);
-
-  for (size_t i = 0; i < found_count; ++i) {
-    MdnsEntry* const entry = (MdnsEntry*)VectorGetElement(self->found_entries, i);
-    if (entry != NULL) {
-      VectorPushBack(copy, MdnsEntryCopy(entry));
+    MdnsEntry* const copy = MdnsEntryCopy(entry);
+    if (copy != NULL) {
+      VectorPushBack(entries, copy);
     }
   }
+}
 
-  self->on_entries_found_cb(copy, self->context);
+static void MdnsNotifyFoundEntries(const Mdns* self) {
+  Vector* const entries = VectorCreateWithDeallocator(MdnsEntryDeallocator);
+  if (entries == NULL) {
+    return;
+  }
+
+  // The same service is found once per interface and protocol, but reported only once. Where there is a choice, take
+  // one with an address: the others can be connected to only if the system resolver knows the host name.
+  MdnsCopyFoundEntries(self, entries, true);
+  MdnsCopyFoundEntries(self, entries, false);
+
+  MDNS_DEBUG_PRINTF("Number of found entries: %zu\n", VectorGetSize(entries));
+
+  self->on_entries_found_cb(entries, self->context);
 }
 
 static struct timeval MdnsGetCurrentTime(void) {
@@ -318,22 +333,22 @@ static void MdnsScheduleNotifyTimeout(Mdns* mdns) {
   mdns->notify_timeout = api->timeout_new(api, &tv, MdnsNotifyTimeoutCallback, mdns);
 }
 
-static void MdnsRemoveEntryByName(Mdns* self, const char* name) {
-  const size_t size          = VectorGetSize(self->found_entries);
-  MdnsEntry* entry_to_remove = NULL;
+static void MdnsRemoveEntry(Mdns* self, AvahiIfIndex interface, AvahiProtocol protocol, const char* name) {
+  for (size_t i = 0; i < VectorGetSize(self->active_resolves); ++i) {
+    ActiveResolveEntry* const resolve = (ActiveResolveEntry*)VectorGetElement(self->active_resolves, i);
 
-  for (size_t i = 0; i < size; ++i) {
-    MdnsEntry* entry = (MdnsEntry*)VectorGetElement(self->found_entries, i);
-    if ((entry != NULL) && (strcmp(entry->name, name) == 0)) {
-      entry_to_remove = entry;
-      break;
+    const MdnsEntry* const entry = resolve->entry;
+    if ((entry->iface == (uint32_t)interface) && (resolve->protocol == protocol) && (strcmp(entry->name, name) == 0)) {
+      const bool was_reported = MdnsIsRemoteEntry(self, entry);
+
+      VectorRemove(self->active_resolves, resolve);
+      MdnsActiveResolveEntryDestroy(resolve);
+
+      if (was_reported) {
+        MdnsNotifyFoundEntries(self);
+      }
+      return;
     }
-  }
-
-  if (entry_to_remove != NULL) {
-    VectorRemove(self->found_entries, entry_to_remove);
-    MdnsEntryDelete(entry_to_remove);
-    MdnsNotifyFoundEntries(self);
   }
 }
 
@@ -357,7 +372,6 @@ static void MdnsConstruct(
   self->on_entries_found_cb = cb;
   self->context             = ctx;
 
-  self->found_entries   = VectorCreateWithDeallocator(MdnsEntryDeallocator);
   self->active_resolves = VectorCreateWithDeallocator(MdnsActiveResolveEntryDeallocator);
 
   self->poll            = NULL;
@@ -412,9 +426,6 @@ static void Destruct(ShipMdnsObject* self) {
   // Avahi objects belong to the client and have to be freed before it is.
   MdnsFreeClientObjects(mdns);
 
-  MdnsVectorDelete(mdns->found_entries);
-  mdns->found_entries = NULL;
-
   MdnsVectorDelete(mdns->active_resolves);
   mdns->active_resolves = NULL;
 
@@ -446,11 +457,11 @@ static void Destruct(ShipMdnsObject* self) {
 
 static void MdnsResolverFound(
     Mdns* self,
-    ActiveResolveEntry* resolve,
     MdnsEntry* entry,
     AvahiIfIndex interface,
     const char* name,
     const char* host_name,
+    const AvahiAddress* address,
     uint16_t port,
     AvahiStringList* txt,
     AvahiLookupResultFlags flags
@@ -459,7 +470,17 @@ static void MdnsResolverFound(
   UNUSED(name);
   UNUSED(flags);
   MDNS_DEBUG_PRINTF("%s can be reached at %s:%u (interface %u), flags: %d\n", name, host_name, port, interface, flags);
+  // Connecting to the host name needs a system resolver that knows ".local" names (nss-mdns), which minimal systems and
+  // musl-based ones do not have, so keep the address as well. An IPv6 address is left out: a link-local one, which is
+  // what Avahi often reports, can not be connected to without its zone.
+  char address_str[AVAHI_ADDRESS_STR_MAX];
+  const char* ipv4_address = NULL;
+  if ((address != NULL) && (address->proto == AVAHI_PROTO_INET)) {
+    ipv4_address = avahi_address_snprint(address_str, sizeof(address_str), address);
+  }
+
   MdnsEntrySetHost(entry, host_name);
+  MdnsEntrySetAddress(entry, ipv4_address);
   MdnsEntrySetPort(entry, port);
 
   MdnsEntryTxtRecordState txt_state = {0};
@@ -492,23 +513,14 @@ static void MdnsResolverFound(
 
   MdnsEntryTxtRecordCommit(entry, &txt_state);
 
-  const bool is_valid     = MdnsEntryIsValid(entry);
-  const bool is_own_entry = is_valid && (strcmp(entry->ski, self->ski) == 0);
-
-  if (is_valid && !is_own_entry) {
-    if (MdnsHasMatchingEntry(self, entry)) {
-      MDNS_DEBUG_PRINTF("Ignoring duplicate entry: %s\n", entry->name);
-      return;
-    }
-
-    // Transfer ownership of entry to found_entries vector
-    VectorPushBack(self->found_entries, entry);
-    resolve->entry = NULL;
+  if (MdnsIsRemoteEntry(self, entry)) {
     MdnsNotifyFoundEntries(self);
   } else {
     MDNS_DEBUG_PRINTF("Ignoring invalid or own entry\n");
   }
 }
+
+static EebusError MdnsStartResolver(ActiveResolveEntry* resolve, const char* type);
 
 static void MdnsResolverCallback(
     AvahiServiceResolver* r,
@@ -527,9 +539,7 @@ static void MdnsResolverCallback(
 ) {
   UNUSED(r);
   UNUSED(protocol);
-  UNUSED(type);
   UNUSED(domain);
-  UNUSED(address);
   ActiveResolveEntry* const resolve = (ActiveResolveEntry*)userdata;
 
   if (resolve == NULL) {
@@ -544,17 +554,70 @@ static void MdnsResolverCallback(
   } else if (mdns == NULL) {
     MDNS_DEBUG_PRINTF("%s(), NULL mDNS owner\n", __func__);
   } else {
+    // Take a change from a new resolver. This one may report an address that is no longer valid: when the SRV record
+    // expires because the host is away, Avahi (0.8) keeps the address the resolver has, and still reports it after the
+    // host is back with another one. The strings of a failure belong to the resolver, so they are not used below.
+    const bool is_restarted = resolve->is_resolved && (MdnsStartResolver(resolve, type) == kEebusErrorOk);
+
     if (event == AVAHI_RESOLVER_FAILURE) {
-      MDNS_DEBUG_PRINTF("could not resolve %s: error: %s\n", name, avahi_strerror(avahi_client_errno(mdns->client)));
+      MDNS_DEBUG_PRINTF(
+          "could not resolve %s: error: %s\n",
+          entry->name,
+          avahi_strerror(avahi_client_errno(mdns->client))
+      );
+      // The address is gone and there is no other one yet. The resolver keeps looking for it, until then the host name
+      // is all there is.
+      if (entry->address != NULL) {
+        MdnsEntrySetAddress(entry, NULL);
+        MdnsNotifyFoundEntries(mdns);
+      }
+    } else if ((event == AVAHI_RESOLVER_FOUND) && is_restarted) {
+      MDNS_DEBUG_PRINTF("%s has changed, resolving it again\n", entry->name);
     } else if (event == AVAHI_RESOLVER_FOUND) {
-      MdnsResolverFound(mdns, resolve, entry, interface, name, host_name, port, txt, flags);
+      resolve->is_resolved = true;
+      MdnsResolverFound(mdns, entry, interface, name, host_name, address, port, txt, flags);
     } else {
       MDNS_DEBUG_PRINTF("Unknown resolver event: %d\n", event);
     }
   }
+}
 
-  VectorRemove(mdns->active_resolves, resolve);
-  MdnsActiveResolveEntryDestroy(resolve);
+// Starts a new resolver for the instance, in place of the one it may have
+static EebusError MdnsStartResolver(ActiveResolveEntry* resolve, const char* type) {
+  const MdnsEntry* const entry = resolve->entry;
+
+  // Ask for an address of the protocol the instance was found with. With AVAHI_PROTO_UNSPEC the replacement for a lost
+  // IPv4 address may be an IPv6 one.
+  AvahiServiceResolver* const resolver = avahi_service_resolver_new(
+      resolve->owner->client,
+      (AvahiIfIndex)entry->iface,
+      resolve->protocol,
+      entry->name,
+      type,
+      entry->domain,
+      resolve->protocol,
+      0,
+      MdnsResolverCallback,
+      resolve
+  );
+  if (resolver == NULL) {
+    MDNS_DEBUG_PRINTF(
+        "Failed to create service resolver for %s.%s%s: %s\n",
+        entry->name,
+        type,
+        entry->domain,
+        avahi_strerror(avahi_client_errno(resolve->owner->client))
+    );
+    return kEebusErrorInit;
+  }
+
+  if (resolve->service_resolver != NULL) {
+    avahi_service_resolver_free(resolve->service_resolver);
+  }
+
+  resolve->service_resolver = resolver;
+  resolve->is_resolved      = false;
+  return kEebusErrorOk;
 }
 
 static void MdnsBrowserNew(
@@ -578,32 +641,13 @@ static void MdnsBrowserNew(
     return;
   }
 
-  ActiveResolveEntry* const resolve = MdnsActiveResolveEntryCreate(self, entry);
+  ActiveResolveEntry* const resolve = MdnsActiveResolveEntryCreate(self, entry, protocol);
   if (resolve == NULL) {
     MdnsEntryDelete(entry);
     return;
   }
 
-  resolve->service_resolver = avahi_service_resolver_new(
-      self->client,
-      interface,
-      protocol,
-      name,
-      type,
-      domain,
-      AVAHI_PROTO_UNSPEC,
-      0,
-      MdnsResolverCallback,
-      resolve
-  );
-  if (resolve->service_resolver == NULL) {
-    MDNS_DEBUG_PRINTF(
-        "Failed to create service resolver for %s.%s%s: %s\n",
-        name,
-        type,
-        domain,
-        avahi_strerror(avahi_client_errno(self->client))
-    );
+  if (MdnsStartResolver(resolve, type) != kEebusErrorOk) {
     MdnsActiveResolveEntryDestroy(resolve);
     return;
   }
@@ -630,7 +674,7 @@ static void MdnsBrowserCallback(
 
     case AVAHI_BROWSER_REMOVE:
       MDNS_DEBUG_PRINTF("Removed service: %s.%s%s\n", name, type, domain);
-      MdnsRemoveEntryByName(mdns, name);
+      MdnsRemoveEntry(mdns, interface, protocol, name);
       break;
 
     case AVAHI_BROWSER_FAILURE:
@@ -644,6 +688,11 @@ static void MdnsBrowserCallback(
 }
 
 static void MdnsBrowseServices(Mdns* self) {
+  // The client gets to the running state again after a change of the host name, with the browser still in place
+  if (self->service_browser != NULL) {
+    return;
+  }
+
   self->service_browser = avahi_service_browser_new(
       self->client,
       AVAHI_IF_UNSPEC,

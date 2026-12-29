@@ -79,11 +79,12 @@ static void MdnsEntryConstruct(MdnsEntry* entry, const char* name, const char* d
 
 void MdnsEntryConstruct(MdnsEntry* entry, const char* name, const char* domain, uint32_t iface) {
   // Service location fields
-  entry->name   = StringCopy(name);
-  entry->host   = NULL;
-  entry->domain = StringCopy(domain);
-  entry->port   = 0;
-  entry->iface  = iface;
+  entry->name    = StringCopy(name);
+  entry->host    = NULL;
+  entry->address = NULL;
+  entry->domain  = StringCopy(domain);
+  entry->port    = 0;
+  entry->iface   = iface;
 
   // SHIP TXT Record fields
   entry->txtvers = NULL;
@@ -113,6 +114,8 @@ void MdnsEntryDestruct(MdnsEntry* entry) {
   entry->name = NULL;
   StringDelete((char*)entry->host);
   entry->host = NULL;
+  StringDelete((char*)entry->address);
+  entry->address = NULL;
   StringDelete((char*)entry->domain);
   entry->domain = NULL;
 
@@ -150,11 +153,12 @@ MdnsEntry* MdnsEntryCopy(const MdnsEntry* src) {
   }
 
   // Service location fields
-  new_entry->name   = StringCopy(src->name);
-  new_entry->host   = StringCopy(src->host);
-  new_entry->domain = StringCopy(src->domain);
-  new_entry->port   = src->port;
-  new_entry->iface  = src->iface;
+  new_entry->name    = StringCopy(src->name);
+  new_entry->host    = StringCopy(src->host);
+  new_entry->address = StringCopy(src->address);
+  new_entry->domain  = StringCopy(src->domain);
+  new_entry->port    = src->port;
+  new_entry->iface   = src->iface;
 
   // SHIP TXT Record fields
   new_entry->txtvers = StringCopy(src->txtvers);
@@ -332,6 +336,17 @@ EebusError MdnsEntrySetHost(MdnsEntry* entry, const char* host) {
 
   StringDelete((char*)entry->host);
   entry->host = new_host;
+  return kEebusErrorOk;
+}
+
+EebusError MdnsEntrySetAddress(MdnsEntry* entry, const char* address) {
+  const char* const new_address = StringCopy(address);
+  if ((address != NULL) && (new_address == NULL)) {
+    return kEebusErrorMemoryAllocate;
+  }
+
+  StringDelete((char*)entry->address);
+  entry->address = new_address;
   return kEebusErrorOk;
 }
 

@@ -128,6 +128,38 @@ TEST(MdnsEntryToUriTest, TrailingDotStripped) {
   CheckForMemoryLeaks();
 }
 
+TEST(MdnsEntryToUriTest, AddressDoesNotReplaceHost) {
+  MdnsEntryPtr entry{MakeEntry("myhost.local", 4769, "\013path=/ship/")};
+  EXPECT_EQ(MdnsEntrySetAddress(entry.get(), "192.0.2.10"), kEebusErrorOk);
+  UriPtr uri{MdnsEntryToUri(entry.get())};
+  EXPECT_STREQ(uri.get(), "wss://myhost.local:4769/ship/");
+  EXPECT_STREQ(MdnsEntryGetHost(entry.get()), "myhost.local");
+  EXPECT_STREQ(MdnsEntryGetAddress(entry.get()), "192.0.2.10");
+  uri.reset();
+  entry.reset();
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
+TEST(MdnsEntryAddressTest, IsReplacedCopiedAndCleared) {
+  MdnsEntryPtr entry{MakeEntry("myhost.local", 4769, nullptr)};
+  EXPECT_EQ(MdnsEntryGetAddress(entry.get()), nullptr);
+
+  EXPECT_EQ(MdnsEntrySetAddress(entry.get(), "192.0.2.10"), kEebusErrorOk);
+  EXPECT_EQ(MdnsEntrySetAddress(entry.get(), "192.0.2.20"), kEebusErrorOk);
+  MdnsEntryPtr copy{MdnsEntryCopy(entry.get()), &MdnsEntryDelete};
+  EXPECT_STREQ(MdnsEntryGetAddress(copy.get()), "192.0.2.20");
+
+  EXPECT_EQ(MdnsEntrySetAddress(entry.get(), nullptr), kEebusErrorOk);
+  EXPECT_EQ(MdnsEntryGetAddress(entry.get()), nullptr);
+  EXPECT_STREQ(MdnsEntryGetAddress(copy.get()), "192.0.2.20");
+
+  copy.reset();
+  entry.reset();
+  EXPECT_EQ(heap_used, 0);
+  CheckForMemoryLeaks();
+}
+
 TEST(MdnsEntryToUriTest, NullHostReturnsNull) {
   MdnsEntryPtr entry{MdnsEntryCreate("name", ".local", 0), &MdnsEntryDelete};
   EXPECT_EQ(MdnsEntryToUri(entry.get()), nullptr);

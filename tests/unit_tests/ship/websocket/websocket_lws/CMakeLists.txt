@@ -22,8 +22,11 @@ target_sources(
   ${MAIN_PROJ_SOURCES_PATH}/common/eebus_thread/eebus_thread.c
   ${MAIN_PROJ_SOURCES_PATH}/common/string_util.c
   ${MAIN_PROJ_SOURCES_PATH}/ship/websocket/lws/websocket.c
+  ${MAIN_PROJ_SOURCES_PATH}/ship/websocket/lws/websocket_client.c
   ${MAIN_PROJ_SOURCES_PATH}/ship/websocket/lws/websocket_debug.c
   ${MAIN_PROJ_SOURCES_PATH}/ship/websocket/websocket_write_queue.c
+
+  ${MOCKS_SOURCES_PATH}/ship/tls_certificate/tls_certificate_mock.cpp
 
   lws_stub.c
   tls_certificate_stub.c

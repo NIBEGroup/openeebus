@@ -15,18 +15,22 @@
  */
 /**
  * @file
- * @brief Unit tests of the receive path of the libwebsockets Websocket: reassembly of fragmented messages and the
- *        handling of a failed allocation. libwebsockets is replaced by stubs, no network is used
+ * @brief Unit tests of the libwebsockets Websocket: reassembly of fragmented messages, the handling of a failed
+ *        allocation and what the client connects to. libwebsockets is replaced by stubs, no network is used
  */
 #include "src/ship/websocket/lws/websocket_internal.h"
 
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include <cstring>
 #include <string>
 #include <vector>
 
+#include "src/ship/websocket/lws/websocket_client.h"
+#include "src/ship/websocket/websocket.h"
 #include "tests/unit_tests/memory_leak.inc"
+#include "tests/unit_tests/mocks/ship/tls_certificate/tls_certificate_mock.h"
 #include "tests/unit_tests/ship/websocket/websocket_lws/lws_stub.h"
 
 class WebsocketLwsReceiveTests : public ::testing::Test {
@@ -111,4 +115,63 @@ TEST_F(WebsocketLwsReceiveTests, FailedAllocationOfMiddleFragmentDoesNotDeliverI
 
   AllocatorFailAfter(-1);
   EXPECT_TRUE(delivered_.empty());
+}
+
+class WebsocketLwsClientTests : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    AllocatorFailAfter(-1);
+  }
+
+  void TearDown() override {
+    EXPECT_EQ(AllocatorLiveCount(), 0u);
+  }
+
+  // Opens a client, which fails to connect, and gives what it tried to connect to
+  static LwsStubConnectInfo Connect(const char* address) {
+    static constexpr const char* kUri = "wss://heat-pump.local:4712/ship/";
+    static constexpr const char* kSki = "40c61c3526f271e8e1547851c46f6ea20d4c6f83";
+
+    TlsCertificateMock* const tls_cert = TlsCertificateMockCreate();
+    EXPECT_CALL(*tls_cert->gmock, GetCertificate(::testing::_)).Times(::testing::AnyNumber());
+    EXPECT_CALL(*tls_cert->gmock, GetCertificateSize(::testing::_)).Times(::testing::AnyNumber());
+    EXPECT_CALL(*tls_cert->gmock, GetPrivateKey(::testing::_)).Times(::testing::AnyNumber());
+    EXPECT_CALL(*tls_cert->gmock, GetPrivateKeySize(::testing::_)).Times(::testing::AnyNumber());
+    EXPECT_CALL(*tls_cert->gmock, Destruct(::testing::_));
+
+    WebsocketObject* const ws = WebsocketClientOpenWithFingerprint(
+        kUri,
+        address,
+        TLS_CERTIFICATE_OBJECT(tls_cert),
+        kSki,
+        nullptr,
+        [](WebsocketCallbackType, const void*, size_t, void*) {},
+        nullptr
+    );
+    EXPECT_NE(ws, nullptr);
+
+    // Waits for the thread of the client
+    WebsocketDelete(ws);
+    TlsCertificateMockDelete(tls_cert);
+
+    return LwsStubGetConnectInfo();
+  }
+};
+
+TEST_F(WebsocketLwsClientTests, ConnectsToAddressAndKeepsHostName) {
+  const LwsStubConnectInfo info = Connect("192.0.2.10");
+
+  EXPECT_STREQ(info.address, "192.0.2.10");
+  EXPECT_STREQ(info.host, "heat-pump.local");
+  EXPECT_STREQ(info.origin, "heat-pump.local");
+  EXPECT_EQ(info.port, 4712);
+}
+
+TEST_F(WebsocketLwsClientTests, ConnectsToHostNameWithoutAddress) {
+  const LwsStubConnectInfo info = Connect(nullptr);
+
+  EXPECT_STREQ(info.address, "heat-pump.local");
+  EXPECT_STREQ(info.host, "heat-pump.local");
+  EXPECT_STREQ(info.origin, "heat-pump.local");
+  EXPECT_EQ(info.port, 4712);
 }

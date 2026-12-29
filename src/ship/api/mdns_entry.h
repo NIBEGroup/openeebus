@@ -50,6 +50,12 @@ struct MdnsEntry {
    */
   const char* host;
   /**
+   * @brief The address the discovery resolved the host name to, NULL if it gave none.
+   * A connection is made to it, or to the host name if it is NULL.
+   * Example: "address=192.0.2.10".
+   */
+  const char* address;
+  /**
    * @brief The domain of the service instance.
    * Example: "domain=local.".
    */
@@ -143,6 +149,9 @@ void MdnsEntryDeallocator(void* p);
 
 EebusError MdnsEntrySetHost(MdnsEntry* entry, const char* host);
 
+/** Sets the address the host name was resolved to, NULL clears it. */
+EebusError MdnsEntrySetAddress(MdnsEntry* entry, const char* address);
+
 void MdnsEntrySetPort(MdnsEntry* entry, uint16_t port);
 
 EebusError MdnsEntryParseTxtRecord(MdnsEntry* entry, const char* txt_record, uint16_t txt_record_size);
@@ -219,6 +228,10 @@ const char* MdnsEntryToUri(const MdnsEntry* entry);
 static inline const char* MdnsEntryGetName(const MdnsEntry* entry) { return entry->name; }
 
 static inline const char* MdnsEntryGetHost(const MdnsEntry* entry) { return entry->host; }
+
+static inline const char* MdnsEntryGetAddress(const MdnsEntry* entry) {
+  return entry->address;
+}
 
 static inline const char* MdnsEntryGetDomain(const MdnsEntry* entry) { return entry->domain; }
 

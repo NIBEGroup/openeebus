@@ -1184,10 +1184,15 @@ static void ShipNodeConnectToPendingSkiInternal(ShipNode* self, NodeConnectionOb
   }
 
   const char* const uri = MdnsEntryToUri(&found);
-  SHIP_NODE_DEBUG_PRINTF("[SHIP] client connecting to %s\n", uri);
+  SHIP_NODE_DEBUG_PRINTF("[SHIP] client connecting to %s (%s)\n", uri, (found.address != NULL) ? found.address : "-");
 
-  WebsocketCreatorObject* wsc
-      = WebsocketClientCreatorCreateWithFingerprint(uri, self->tsl_certificate, ski, peer->expected_fingerprint);
+  WebsocketCreatorObject* wsc = WebsocketClientCreatorCreateWithFingerprint(
+      uri,
+      found.address,
+      self->tsl_certificate,
+      ski,
+      peer->expected_fingerprint
+  );
 
   StringDelete((char*)uri);
 

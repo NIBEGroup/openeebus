@@ -41,6 +41,7 @@ WebsocketObject* WebsocketClientOpen(
 /** Verifies the certificate fingerprint before allowing SHIP messages. */
 WebsocketObject* WebsocketClientOpenWithFingerprint(
     const char* uri,
+    const char* address,
     const TlsCertificateObject* tls_cert,
     const char* remote_ski,
     const char* remote_fingerprint,
