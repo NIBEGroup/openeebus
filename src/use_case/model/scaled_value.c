@@ -22,6 +22,7 @@
 #include <inttypes.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "src/common/eebus_math/eebus_math.h"
 #include "src/common/string_util.h"

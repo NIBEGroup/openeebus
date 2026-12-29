@@ -10,15 +10,10 @@ Make sure you have installed the required dependencies. This includes the develo
    ```sh
    brew install openssl@3.0
    ```
-1. Install libwebsockets
+1. Install libwebsockets, unless you build with the [native WebSocket backend](native_websocket.md)
    ```sh
    brew install libwebsockets
    ```
-1. Install cjson
-   ```sh
-   brew install cjson
-   ```
-
 You also need to make sure you have a GCC toolchain with CMake installed.
 
 ## Building One of the Examples
@@ -55,21 +50,6 @@ cd build
 ./heat_pump
 ```
 
-## Building and Running the Unit Tests
+## Testing
 
-1. Start by creating a build subdirectory under the tests
-   ```sh
-   cd tests && mkdir build && cd build
-   ```
-1. Configure the project using CMake. In this example we use the `ninja` build tool.
-   ```sh
-   cmake -GNinja ..
-   ```
-1. Build the project
-   ```sh
-   ninja
-   ```
-1. Run the unit tests
-   ```sh
-   ctest
-   ```
+See [Testing](testing.md) for the test layout and commands to build and run unit and integration tests.

@@ -28,10 +28,11 @@ char* StringCopy(const char* src) {
     return NULL;
   }
 
-  char* const dst = (char*)EEBUS_MALLOC(strlen(src) + 1);
+  const size_t buf_size = strlen(src) + 1;
+  char* const dst       = (char*)EEBUS_MALLOC(buf_size);
 
   if (dst != NULL) {
-    strcpy(dst, src);
+    memcpy(dst, src, buf_size);
   }
 
   return dst;
@@ -68,6 +69,34 @@ bool StringNCompare(const char* a, const char* b, size_t n) {
   }
 
   return a[n] == '\0' && b[n] == '\0';
+}
+
+bool StringNEqualsIgnoreCase(const char* a, const char* b, size_t n) {
+  if ((a == NULL) || (b == NULL)) {
+    return false;
+  }
+
+  for (size_t i = 0; i < n; ++i) {
+    if (tolower((unsigned char)a[i]) != tolower((unsigned char)b[i])) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+bool StringBufferEqualsIgnoreCase(const char* buf, size_t buf_len, const char* s) {
+  if ((buf == NULL) || (s == NULL) || (strlen(s) != buf_len)) {
+    return false;
+  }
+
+  for (size_t i = 0; i < buf_len; ++i) {
+    if (tolower((unsigned char)buf[i]) != tolower((unsigned char)s[i])) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 const char* StringFmtSprintf(const char* format, ...) {
@@ -109,7 +138,7 @@ const char* StringRemoveToken(char* s, const char* token) {
   return s;
 }
 
-char* StringWithHex(const uint8_t* data, size_t data_len) {
+static char* StringWithHexAlphaBase(const uint8_t* data, size_t data_len, char alpha_base) {
   if ((data == NULL) || (data_len == 0)) {
     return NULL;
   }
@@ -122,17 +151,87 @@ char* StringWithHex(const uint8_t* data, size_t data_len) {
   size_t j = 0;
   for (size_t i = 0; i < data_len; ++i) {
     const uint8_t h = (data[i] >> 4) & 0x0F;
-
-    s[j++] = ((h >= 10) ? 'a' - 10 : '0') + h;
+    s[j++]          = ((h >= 10) ? alpha_base - 10 : '0') + h;
 
     const uint8_t l = data[i] & 0x0F;
-
-    s[j++] = ((l >= 10) ? 'a' - 10 : '0') + l;
+    s[j++]          = ((l >= 10) ? alpha_base - 10 : '0') + l;
   }
 
   s[j] = '\0';
 
   return s;
+}
+
+char* StringWithHex(const uint8_t* data, size_t data_len) {
+  return StringWithHexAlphaBase(data, data_len, 'a');
+}
+
+char* StringWithHexUpper(const uint8_t* data, size_t data_len) {
+  return StringWithHexAlphaBase(data, data_len, 'A');
+}
+
+static int StringHexDigitValue(char c) {
+  if ((c >= '0') && (c <= '9')) {
+    return c - '0';
+  }
+
+  if ((c >= 'a') && (c <= 'f')) {
+    return c - 'a' + 10;
+  }
+
+  if ((c >= 'A') && (c <= 'F')) {
+    return c - 'A' + 10;
+  }
+
+  return -1;
+}
+
+bool StringHexToBytes(const char* s, uint8_t* data, size_t data_len) {
+  if ((s == NULL) || (data == NULL) || (data_len == 0)) {
+    return false;
+  }
+
+  if (strlen(s) != (data_len * 2)) {
+    return false;
+  }
+
+  for (size_t i = 0; i < data_len; ++i) {
+    const int h = StringHexDigitValue(s[i * 2]);
+    const int l = StringHexDigitValue(s[(i * 2) + 1]);
+    if ((h < 0) || (l < 0)) {
+      return false;
+    }
+
+    data[i] = (uint8_t)((h << 4) | l);
+  }
+
+  return true;
+}
+
+bool StringToUint16(const char* s, uint16_t* out) {
+  // Only digits: a sign and white space, which strtoul() would accept, are not part of a number from a user. The loop
+  // does not use errno, which is not thread-safe on every target.
+  if ((s == NULL) || (*s == '\0')) {
+    return false;
+  }
+
+  uint32_t num = 0;
+  for (const char* p = s; *p != '\0'; ++p) {
+    if (!isdigit((unsigned char)*p)) {
+      return false;
+    }
+
+    num = (num * 10u) + (uint32_t)(*p - '0');
+    if (num > UINT16_MAX) {
+      return false;
+    }
+  }
+
+  if (out != NULL) {
+    *out = (uint16_t)num;
+  }
+
+  return true;
 }
 
 char* StringToken(char* s, const char* delimiters, char** p) {
@@ -167,6 +266,19 @@ char* StringToken(char* s, const char* delimiters, char** p) {
   }
 
   return start;
+}
+
+bool StringListHasTokenIgnoreCase(char* list, const char* delimiters, const char* token) {
+  char* p = NULL;
+
+  const char* candidate = StringToken(list, delimiters, &p);
+  for (; candidate != NULL; candidate = StringToken(NULL, delimiters, &p)) {
+    if (StringEqualsIgnoreCase(candidate, token)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 char* StringToUpper(const char* s) {

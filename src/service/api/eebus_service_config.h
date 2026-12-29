@@ -32,6 +32,7 @@
 #include "src/common/string_util.h"
 #include "src/ship/api/ship_mdns_interface.h"
 #include "src/ship/api/tls_certificate_interface.h"
+#include "src/ship/api/trust_mode.h"
 #include "src/spine/model/device_types.h"
 #include "src/spine/model/entity_types.h"
 #include "src/spine/model/feature_types.h"
@@ -101,7 +102,7 @@ struct EebusServiceConfig {
   /**
    * The port address of the websocket server, required
    */
-  int32_t port;
+  uint16_t port;
 
   /**
    * Whether remote devices should be automatically accepted
@@ -113,6 +114,13 @@ struct EebusServiceConfig {
    * e.g via a physical button
    */
   bool register_auto_accept;
+
+  /**
+   * When a foreign SKI is trusted, see EebusTrustMode
+   * Defaults to kEebusTrustModePreTrust.
+   * Has to be set on configuring the service!
+   */
+  EebusTrustMode trust_mode;
 
   /**
    * Generated identifier. Format: brand-model-serial_number.
@@ -138,7 +146,7 @@ EebusServiceConfig* EebusServiceConfigCreate(
     const char* device_model,
     const char* serial_number,
     const char* device_type,
-    int32_t port
+    uint16_t port
 );
 
 /**
@@ -191,6 +199,10 @@ static inline void EebusServiceConfigSetRegisterAutoAccept(EebusServiceConfig* c
   cfg->register_auto_accept = auto_accept;
 }
 
+static inline void EebusServiceConfigSetTrustMode(EebusServiceConfig* cfg, EebusTrustMode mode) {
+  cfg->trust_mode = mode;
+}
+
 /**
  * @brief Get the SHIP ID
  * Return the first valid identifier found in order:
@@ -213,12 +225,16 @@ static inline const char* EebusServiceConfigGetMdnsServiceName(const EebusServic
   return (!StringIsEmpty(cfg->alternate_mdns_service_name)) ? cfg->alternate_mdns_service_name : cfg->generated_id;
 }
 
-static inline int32_t EebusServiceConfigGetPort(const EebusServiceConfig* cfg) {
+static inline uint16_t EebusServiceConfigGetPort(const EebusServiceConfig* cfg) {
   return cfg->port;
 }
 
 static inline bool EebusServiceConfigGetRegisterAutoAccept(const EebusServiceConfig* cfg) {
   return cfg->register_auto_accept;
+}
+
+static inline EebusTrustMode EebusServiceConfigGetTrustMode(const EebusServiceConfig* cfg) {
+  return cfg->trust_mode;
 }
 
 #ifdef __cplusplus

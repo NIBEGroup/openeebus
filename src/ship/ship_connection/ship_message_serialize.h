@@ -21,8 +21,9 @@
 #ifndef SRC_SHIP_SHIP_CONNECTION_SHIP_MESSAGE_SERIALIZE_H_
 #define SRC_SHIP_SHIP_CONNECTION_SHIP_MESSAGE_SERIALIZE_H_
 
+#include "src/common/eebus_malloc.h"
 #include "src/ship/api/ship_message_serialize_interface.h"
-#include "src/ship/model/model.h"
+#include "src/ship/model/ship_message.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,7 +31,12 @@ extern "C" {
 
 ShipMessageSerializeObject* ShipMessageSerializeCreate(const void* value, MsgValueType value_type);
 
-void ShipMessageSerializeDelete(ShipMessageSerializeObject* self);
+static inline void ShipMessageSerializeDelete(ShipMessageSerializeObject* ship_message_serialize) {
+  if (ship_message_serialize != NULL) {
+    SHIP_MESSAGE_SERIALIZE_DESTRUCT(ship_message_serialize);
+    EEBUS_FREE(ship_message_serialize);
+  }
+}
 
 #ifdef __cplusplus
 }

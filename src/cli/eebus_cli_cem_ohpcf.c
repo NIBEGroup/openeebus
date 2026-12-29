@@ -18,6 +18,7 @@
  * @brief EEBUS CLI CEM OHPCF commands handling implementation
  */
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -198,7 +199,7 @@ void OnScheduleResult(
   }
 
   if (*result_data->error_number != kErrorNumberTypeNoError) {
-    printf("CEM OHPCF schedule optional power consumption result error: %u from ", *result_data->error_number);
+    printf("CEM OHPCF schedule optional power consumption result error: %" PRIu32 " from ", *result_data->error_number);
     FeatureAddressPrint("%s\n", remote_feature_addr);
   }
 }
@@ -253,7 +254,7 @@ void OnWriteCommandResult(
   }
 
   if (*result_data->error_number != kErrorNumberTypeNoError) {
-    printf("CEM OHPCF %s command result error: %u from ", command_str, *result_data->error_number);
+    printf("CEM OHPCF %s command result error: %" PRIu32 " from ", command_str, *result_data->error_number);
     FeatureAddressPrint("%s\n", remote_feature_addr);
   }
 }

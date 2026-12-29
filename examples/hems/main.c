@@ -69,7 +69,11 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  const int32_t port = atoi(argv[1]);
+  uint16_t port = 0;
+  if (!StringToUint16(argv[1], &port) || (port == 0)) {
+    PrintUsage();
+    return -1;
+  }
 
   const char* const remote_ski = argv[2];
   const char* const cert       = argv[3];

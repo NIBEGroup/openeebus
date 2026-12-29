@@ -23,6 +23,7 @@
 
 #include "src/common/vector.h"
 #include "src/service/api/eebus_service_interface.h"
+#include "src/ship/api/ship_peer_identity.h"
 #include "src/ship/model/types.h"
 
 #ifdef __cplusplus
@@ -53,6 +54,29 @@ struct ServiceReaderInterface {
   void (*on_ship_id_update)(ServiceReaderObject* self, const char* ski, const char* ship_id);
   void (*on_ship_state_update)(ServiceReaderObject* self, const char* ski, SmeState state);
   bool (*is_waiting_for_trust_allowed)(const ServiceReaderObject* self, const char* ski);
+
+  /**
+   * @brief Report a shippairing request that established trust
+   *
+   * The node named by @p trust_ship_id is to be trusted with the certificate
+   * whose fingerprint is @p trust_fingerprint, and its entry in the trust store
+   * created or updated accordingly (SHIP Pairing Service TS 1.0.0,
+   * section 10.4). Section 10.3 requires the node trusted by any previous
+   * shippairing request to be untrusted at the same time: at most one is
+   * trusted this way.
+   */
+  void (*on_ship_pairing_accepted)(
+      ServiceReaderObject* self,
+      const char* trust_ship_id,
+      const char* trust_fingerprint,
+      const char* trust_curve
+  );
+
+  /** @brief Reports whether pairing requests can be accepted. */
+  void (*on_ship_pairing_enabled)(ServiceReaderObject* self, bool enabled);
+
+  /** @brief Service Reader On Peer Connected caller definition */
+  void (*on_peer_connected)(ServiceReaderObject* self, const ShipPeerIdentity* peer);
 };
 
 /**
@@ -112,6 +136,23 @@ struct ServiceReaderObject {
  */
 #define SERVICE_READER_IS_WAITING_FOR_TRUST_ALLOWED(obj, ski) \
   (SERVICE_READER_INTERFACE(obj)->is_waiting_for_trust_allowed(obj, ski))
+
+/**
+ * @brief Service Reader On Ship Pairing Accepted caller definition
+ */
+#define SERVICE_READER_ON_SHIP_PAIRING_ACCEPTED(obj, trust_ship_id, trust_fingerprint, trust_curve) \
+  (SERVICE_READER_INTERFACE(obj)->on_ship_pairing_accepted(obj, trust_ship_id, trust_fingerprint, trust_curve))
+
+/**
+ * @brief Service Reader On Ship Pairing Enabled caller definition
+ */
+#define SERVICE_READER_ON_SHIP_PAIRING_ENABLED(obj, enabled) \
+  (SERVICE_READER_INTERFACE(obj)->on_ship_pairing_enabled(obj, enabled))
+
+/**
+ * @brief Service Reader On Peer Connected caller definition
+ */
+#define SERVICE_READER_ON_PEER_CONNECTED(obj, peer) (SERVICE_READER_INTERFACE(obj)->on_peer_connected(obj, peer))
 
 #ifdef __cplusplus
 }

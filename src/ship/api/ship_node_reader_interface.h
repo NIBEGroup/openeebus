@@ -34,6 +34,8 @@
 #include "src/ship/api/data_reader_interface.h"
 #include "src/ship/api/data_writer_interface.h"
 #include "src/ship/api/remote_service.h"
+#include "src/ship/api/ship_pairing_interface.h"
+#include "src/ship/api/ship_peer_identity.h"
 #include "src/ship/model/types.h"
 
 #ifdef __cplusplus
@@ -109,6 +111,29 @@ struct ShipNodeReaderInterface {
    * Transformed from AllowWaitingForTrust()
    */
   bool (*is_waiting_for_trust_allowed)(ShipNodeReaderObject* self, const char* ski);
+
+  /**
+   * @brief Report a shippairing request that established trust
+   *
+   * The node named by @p trust_ship_id is to be trusted with the certificate
+   * whose fingerprint is @p trust_fingerprint, and its entry in the trust store
+   * created or updated accordingly (SHIP Pairing Service TS 1.0.0,
+   * section 10.4). Section 10.3 requires the node trusted by any previous
+   * shippairing request to be untrusted at the same time: at most one is
+   * trusted this way.
+   */
+  void (*on_ship_pairing_accepted)(
+      ShipNodeReaderObject* self,
+      const char* trust_ship_id,
+      const char* trust_fingerprint,
+      const char* trust_curve
+  );
+
+  /** @brief Reports whether pairing requests can be accepted. */
+  void (*on_ship_pairing_enabled)(ShipNodeReaderObject* self, bool enabled);
+
+  /** @brief Notify the reader when a peer reaches data exchange. */
+  void (*on_peer_connected)(ShipNodeReaderObject* self, const ShipPeerIdentity* peer);
 };
 
 /**
@@ -174,6 +199,23 @@ struct ShipNodeReaderObject {
  */
 #define SHIP_NODE_READER_IS_WAITING_FOR_TRUST_ALLOWED(obj, ski) \
   (SHIP_NODE_READER_INTERFACE(obj)->is_waiting_for_trust_allowed(obj, ski))
+
+/**
+ * @brief Ship Node Reader On Ship Pairing Accepted caller definition
+ */
+#define SHIP_NODE_READER_ON_SHIP_PAIRING_ACCEPTED(obj, trust_ship_id, trust_fingerprint, trust_curve) \
+  (SHIP_NODE_READER_INTERFACE(obj)->on_ship_pairing_accepted(obj, trust_ship_id, trust_fingerprint, trust_curve))
+
+/**
+ * @brief Ship Node Reader On Ship Pairing Enabled caller definition
+ */
+#define SHIP_NODE_READER_ON_SHIP_PAIRING_ENABLED(obj, enabled) \
+  (SHIP_NODE_READER_INTERFACE(obj)->on_ship_pairing_enabled(obj, enabled))
+
+/**
+ * @brief Ship Node Reader On Peer Connected caller definition
+ */
+#define SHIP_NODE_READER_ON_PEER_CONNECTED(obj, peer) (SHIP_NODE_READER_INTERFACE(obj)->on_peer_connected(obj, peer))
 
 #ifdef __cplusplus
 }

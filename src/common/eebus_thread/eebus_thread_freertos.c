@@ -18,10 +18,18 @@
  * @brief FreeRTOS Eebus Thread implementation.
  */
 
-#include <freertos/FreeRTOS.h>
-#include <freertos/task.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+
+#include "src/common/freertos/freertos.h"
+#include "src/common/freertos/semphr.h"
+#include "src/common/freertos/task.h"
+
+// Set by an application whose lwIP uses LWIP_NETCONN_SEM_PER_THREAD, see docs/native_websocket.md
+#ifdef EEBUS_FREERTOS_LWIP_THREAD_SEM
+#include <lwip/sys.h>
+#endif
 
 #include "src/common/api/eebus_thread_interface.h"
 #include "src/common/eebus_errors.h"
@@ -51,13 +59,23 @@ static const EebusThreadInterface eebus_thread_methods = {
     .join     = Join,
 };
 
-static EebusError
-EebusThreadConstruct(EebusThread* self, EebusThreadRoutine routine, void* parameters, size_t stack_size);
+static EebusError EebusThreadConstruct(
+    EebusThread* self,
+    EebusThreadRoutine routine,
+    void* parameters,
+    size_t stack_size,
+    const char* name
+);
 
 static void EebusThreadTask(void* arg) {
   EebusThread* eebus_thread = (EebusThread*)arg;
 
   eebus_thread->routine(eebus_thread->parameters);
+
+#ifdef EEBUS_FREERTOS_LWIP_THREAD_SEM
+  // The routine may have got a per-thread lwIP netconn semaphore, which is leaked per connection if not freed here
+  sys_thread_sem_free();
+#endif  // EEBUS_FREERTOS_LWIP_THREAD_SEM
 
   xSemaphoreTake(eebus_thread->mutex, portMAX_DELAY);
 
@@ -75,7 +93,13 @@ static void EebusThreadTask(void* arg) {
   vTaskDelete(NULL);
 }
 
-EebusError EebusThreadConstruct(EebusThread* self, EebusThreadRoutine routine, void* parameters, size_t stack_size) {
+EebusError EebusThreadConstruct(
+    EebusThread* self,
+    EebusThreadRoutine routine,
+    void* parameters,
+    size_t stack_size,
+    const char* name
+) {
   // Override "virtual functions table"
   EEBUS_THREAD_INTERFACE(self) = &eebus_thread_methods;
 
@@ -102,20 +126,24 @@ EebusError EebusThreadConstruct(EebusThread* self, EebusThreadRoutine routine, v
   const size_t stack_depth = (stack_size + sizeof(StackType_t) - 1) / sizeof(StackType_t);
 #endif
 
-  if (xTaskCreate(EebusThreadTask, "EebusThread", stack_depth, self, tskIDLE_PRIORITY, &self->task) != pdPASS) {
+  const char* const task_name = (name != NULL) ? name : "EebusThread";
+
+  if (xTaskCreate(EebusThreadTask, task_name, stack_depth, self, tskIDLE_PRIORITY, &self->task) != pdPASS) {
+    self->task = NULL;
     return kEebusErrorThread;
   }
 
   return kEebusErrorOk;
 }
 
-EebusThreadObject* EebusThreadCreate(EebusThreadRoutine routine, void* parameters, size_t stack_size) {
+EebusThreadObject*
+EebusThreadCreate(EebusThreadRoutine routine, void* parameters, size_t stack_size, const char* name) {
   EebusThread* const eebus_thread = (EebusThread*)EEBUS_MALLOC(sizeof(EebusThread));
   if (eebus_thread == NULL) {
     return NULL;
   }
 
-  const EebusError err = EebusThreadConstruct(eebus_thread, routine, parameters, stack_size);
+  const EebusError err = EebusThreadConstruct(eebus_thread, routine, parameters, stack_size, name);
   if (err != kEebusErrorOk) {
     EebusThreadDelete(EEBUS_THREAD_OBJECT(eebus_thread));
     return NULL;
@@ -141,19 +169,21 @@ void Destruct(EebusThreadObject* self) {
 void Join(EebusThreadObject* self) {
   EebusThread* const eebus_thread = EEBUS_THREAD(self);
 
-  bool should_wait = false;
+  // The caller's notification may also be used for its own events, so re-check until the thread has finished.
+  for (;;) {
+    xSemaphoreTake(eebus_thread->mutex, portMAX_DELAY);
 
-  xSemaphoreTake(eebus_thread->mutex, portMAX_DELAY);
+    const bool should_wait = (eebus_thread->task != NULL);
+    if (should_wait) {
+      eebus_thread->join_task = xTaskGetCurrentTaskHandle();
+    }
 
-  if (eebus_thread->task != NULL) {
-    eebus_thread->join_task = xTaskGetCurrentTaskHandle();
+    xSemaphoreGive(eebus_thread->mutex);
 
-    should_wait = true;
-  }
+    if (!should_wait) {
+      return;
+    }
 
-  xSemaphoreGive(eebus_thread->mutex);
-
-  if (should_wait) {
     xTaskNotifyWait(0, 0, NULL, portMAX_DELAY);
   }
 }

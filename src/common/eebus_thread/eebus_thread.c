@@ -52,15 +52,27 @@ static const EebusThreadInterface eebus_thread_methods = {
     .join     = Join,
 };
 
-static EebusError
-EebusThreadConstruct(EebusThread* self, EebusThreadRoutine routine, void* parameters, size_t stack_size);
+static EebusError EebusThreadConstruct(
+    EebusThread* self,
+    EebusThreadRoutine routine,
+    void* parameters,
+    size_t stack_size,
+    const char* name
+);
 
-EebusError EebusThreadConstruct(EebusThread* self, EebusThreadRoutine routine, void* parameters, size_t stack_size) {
+EebusError EebusThreadConstruct(
+    EebusThread* self,
+    EebusThreadRoutine routine,
+    void* parameters,
+    size_t stack_size,
+    const char* name
+) {
   // Override "virtual functions table"
   EEBUS_THREAD_INTERFACE(self) = &eebus_thread_methods;
 
-  // Stack size is used on FreeRTOS only
+  // Stack size and name are used on FreeRTOS only
   (void)stack_size;
+  (void)name;
 
   memset(&self->thread, 0, sizeof(self->thread));
   self->thread_status = -1;
@@ -89,13 +101,14 @@ EebusError EebusThreadConstruct(EebusThread* self, EebusThreadRoutine routine, v
   return kEebusErrorOk;
 }
 
-EebusThreadObject* EebusThreadCreate(EebusThreadRoutine routine, void* parameters, size_t stack_size) {
+EebusThreadObject*
+EebusThreadCreate(EebusThreadRoutine routine, void* parameters, size_t stack_size, const char* name) {
   EebusThread* const eebus_thread = (EebusThread*)EEBUS_MALLOC(sizeof(EebusThread));
   if (eebus_thread == NULL) {
     return NULL;
   }
 
-  const EebusError err = EebusThreadConstruct(eebus_thread, routine, parameters, stack_size);
+  const EebusError err = EebusThreadConstruct(eebus_thread, routine, parameters, stack_size, name);
   if (err != kEebusErrorOk) {
     EebusThreadDelete(EEBUS_THREAD_OBJECT(eebus_thread));
     return NULL;

@@ -26,6 +26,7 @@
 
 #include "hpsrv.h"
 #include "src/common/eebus_thread/eebus_thread.h"
+#include "src/common/string_util.h"
 #include "src/ship/tls_certificate/tls_certificate.h"
 
 static bool should_terminate = false;
@@ -66,7 +67,11 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  const int32_t port = atoi(argv[1]);
+  uint16_t port = 0;
+  if (!StringToUint16(argv[1], &port) || (port == 0)) {
+    PrintUsage();
+    return -1;
+  }
 
   const char* const remote_ski = argv[2];
   const char* const cert       = argv[3];

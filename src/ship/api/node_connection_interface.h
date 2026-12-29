@@ -65,6 +65,43 @@ struct NodeConnectionInterface {
   bool (*on_handshake_complete)(NodeConnectionObject* self);
   EebusError (*client_connect)(NodeConnectionObject* self, WebsocketCreatorObject* wsc, const char* ship_id);
   EebusError (*server_connect)(NodeConnectionObject* self, WebsocketCreatorObject* wsc, const char* ship_id);
+  /**
+   * @brief Our own outbound (client) connection to this SKI is running and has not completed its SHIP handshake yet.
+   * This is the "simultaneous open" case when an inbound connection from the same SKI arrives.
+   */
+  bool (*is_outbound_in_flight)(const NodeConnectionObject* self);
+  /**
+   * @brief Our own outbound (client) connection to this SKI has completed its SHIP handshake. When an inbound
+   * connection from the same SKI arrives now, it is a second connection to a peer that already has a working one.
+   */
+  bool (*is_outbound_established)(const NodeConnectionObject* self);
+  /**
+   * @brief Whether the smaller-SKI side keeps yielding (refusing the inbound connection) to its own outbound attempt.
+   * Bounded: yields once, then gives way, so a peer that keeps dialing in while our attempt goes nowhere (e.g. a stale
+   * mDNS entry) is not refused forever. Counts the yield, so call it once per inbound connection.
+   */
+  bool (*should_yield)(NodeConnectionObject* self);
+  /**
+   * @brief Take the current connection (running or established) away so that a newer inbound connection from the same
+   * SKI can replace it - SHIP 12.2.2, the newest connection wins. Returns it (NULL if there is none) and whether it had
+   * completed its SHIP handshake (the application was told it connected). The attempt stays marked as running, so no
+   * competing attempt can start until the replacing connection is created (NODE_CONNECTION_SERVER_CONNECT()) or the
+   * replacement is given up (NODE_CONNECTION_CLEAR_ATTEMPT()). The caller must stop and delete the returned
+   * connection.
+   */
+  ShipConnectionObject* (*detach_connection)(NodeConnectionObject* self, bool* was_established);
+  /** @brief No connection is running any more (a replacement that could not be created). */
+  void (*clear_attempt)(NodeConnectionObject* self);
+  /**
+   * @brief The peer started (started == true) or finished (started == false) connecting in. Handshakes are counted, so
+   * overlapping ones from the same peer are tracked.
+   */
+  void (*on_inbound_handshake)(NodeConnectionObject* self, bool started);
+  /**
+   * @brief True while at least one inbound handshake from the peer is running. Our own outbound attempt should be held
+   * back meanwhile.
+   */
+  bool (*is_inbound_handshake)(const NodeConnectionObject* self);
 };
 
 /**
@@ -145,6 +182,43 @@ struct NodeConnectionObject {
  */
 #define NODE_CONNECTION_SERVER_CONNECT(obj, wsc, ship_id) \
   (NODE_CONNECTION_INTERFACE(obj)->server_connect(obj, wsc, ship_id))
+
+/**
+ * @brief Node Connection Is Outbound In Flight caller definition
+ */
+#define NODE_CONNECTION_IS_OUTBOUND_IN_FLIGHT(obj) (NODE_CONNECTION_INTERFACE(obj)->is_outbound_in_flight(obj))
+
+/**
+ * @brief Node Connection Is Outbound Established caller definition
+ */
+#define NODE_CONNECTION_IS_OUTBOUND_ESTABLISHED(obj) (NODE_CONNECTION_INTERFACE(obj)->is_outbound_established(obj))
+
+/**
+ * @brief Node Connection Should Yield caller definition
+ */
+#define NODE_CONNECTION_SHOULD_YIELD(obj) (NODE_CONNECTION_INTERFACE(obj)->should_yield(obj))
+
+/**
+ * @brief Node Connection Detach Connection caller definition
+ */
+#define NODE_CONNECTION_DETACH_CONNECTION(obj, was_established) \
+  (NODE_CONNECTION_INTERFACE(obj)->detach_connection(obj, was_established))
+
+/**
+ * @brief Node Connection Clear Attempt caller definition
+ */
+#define NODE_CONNECTION_CLEAR_ATTEMPT(obj) (NODE_CONNECTION_INTERFACE(obj)->clear_attempt(obj))
+
+/**
+ * @brief Node Connection On Inbound Handshake caller definition
+ */
+#define NODE_CONNECTION_ON_INBOUND_HANDSHAKE(obj, started) \
+  (NODE_CONNECTION_INTERFACE(obj)->on_inbound_handshake(obj, started))
+
+/**
+ * @brief Node Connection Is Inbound Handshake caller definition
+ */
+#define NODE_CONNECTION_IS_INBOUND_HANDSHAKE(obj) (NODE_CONNECTION_INTERFACE(obj)->is_inbound_handshake(obj))
 
 #ifdef __cplusplus
 }

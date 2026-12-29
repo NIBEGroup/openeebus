@@ -162,6 +162,11 @@ void PublishUseCaseSupportedEvent(
     }
   } else {
     payload.entity = DEVICE_REMOTE_GET_ENTITY(DEVICE_REMOTE_OBJECT(dr), addr->entity, addr->entity_size);
+    if (payload.entity == NULL) {
+      // The remote announced a use case for an entity it has not published, the event handlers need the entity
+      return;
+    }
+
     EVENTS_PUBLISH(events_manager, &payload);
   }
 }

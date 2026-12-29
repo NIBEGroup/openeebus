@@ -33,7 +33,7 @@ extern "C" {
 #endif  // __cplusplus
 
 HttpServerObject* HttpServerCreate(
-    int port,
+    uint16_t port,
     const TlsCertificateObject* tls_cert,
     WebsocketServerCallbackType conn_establish_cb,
     void* conn_establish_ctx

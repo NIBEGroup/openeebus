@@ -97,11 +97,24 @@ EebusError AddBinding(
     BindingManagerObject* self, DeviceRemoteObject* remote_device, const BindingManagementRequestCallType* data) {
   BindingManager* const bm = BINDING_MANAGER(self);
 
+  // The request comes from a remote device: any of its parts can be missing
+  if (data == NULL) {
+    return kEebusErrorInputArgumentNull;
+  }
+
+  if (!FeatureAddressIsValid(data->server_address) || !FeatureAddressIsValid(data->client_address)) {
+    return kEebusErrorInputArgument;
+  }
+
   FeatureLocalObject* const server_feature
       = DEVICE_LOCAL_GET_FEATURE_WITH_ADDRESS(bm->local_device, data->server_address);
 
   FeatureRemoteObject* const client_feature
       = DEVICE_REMOTE_GET_FEATURE_WITH_ADDRESS(remote_device, data->client_address);
+
+  if ((server_feature == NULL) || (client_feature == NULL)) {
+    return kEebusErrorNoChange;
+  }
 
   if (data->server_feature_type != NULL) {
     if (!FeatureParametersMatch(FEATURE(server_feature), kRoleTypeServer, *data->server_feature_type)) {
@@ -139,6 +152,15 @@ EebusError AddBinding(
 EebusError RemoveBinding(
     BindingManagerObject* self, const BindingManagementDeleteCallType* data, DeviceRemoteObject* remote_device) {
   BindingManager* const bm = BINDING_MANAGER(self);
+
+  // The request comes from a remote device: any of its parts can be missing
+  if (data == NULL) {
+    return kEebusErrorInputArgumentNull;
+  }
+
+  if (!FeatureAddressIsValid(data->client_address) || !FeatureAddressIsValid(data->server_address)) {
+    return kEebusErrorInputArgument;
+  }
 
   // According to the spec 7.4.4
   // a. The absence of "bindingDelete.client_addr.device" SHALL be treated as if it was
@@ -240,7 +262,7 @@ void RemoveEntityBindings(BindingManagerObject* self, EntityRemoteObject* remote
 bool HasBinding(
     const BindingManagerObject* self, const FeatureAddressType* local_addr, const FeatureAddressType* remote_addr) {
   const BindingManager* const bm = BINDING_MANAGER(self);
-  return FeatureLinkContainerFind(&bm->binding_entries, local_addr, remote_addr);
+  return FeatureLinkContainerFind(&bm->binding_entries, local_addr, remote_addr) != NULL;
 }
 
 BindingManagementEntryDataType* CreateBindingEntryData(const FeatureLink* binding) {
@@ -270,8 +292,10 @@ EebusError AddBindingEntries(
   for (size_t i = 0; i < FeatureLinkContainerGetSize(&self->binding_entries); ++i) {
     const FeatureLink* const binding = FeatureLinkContainerGetElement(&self->binding_entries, i);
     if (FeatureLinkRemoteDeviceMatch(binding, device_remote)) {
-      binding_entry[i] = CreateBindingEntryData(binding);
-      if (binding_entry[i] == NULL) {
+      // Index by the number of entries stored so far, not by the position in the container,
+      // which also holds the entries of other devices
+      binding_entry[binding_data->binding_entry_size] = CreateBindingEntryData(binding);
+      if (binding_entry[binding_data->binding_entry_size] == NULL) {
         return kEebusErrorMemoryAllocate;
       }
 
