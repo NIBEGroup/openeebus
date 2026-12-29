@@ -35,6 +35,19 @@ extern "C" {
  */
 void LwsStubSetFragmentState(bool is_final, size_t remaining_payload);
 
+/** What lws_client_connect_via_info() was called with */
+typedef struct LwsStubConnectInfo {
+  char address[64];
+  char host[64];
+  char origin[64];
+  int port;
+} LwsStubConnectInfo;
+
+/**
+ * @brief Gives what the stub of lws_client_connect_via_info() was last called with. The stub fails to connect.
+ */
+LwsStubConnectInfo LwsStubGetConnectInfo(void);
+
 #ifdef __cplusplus
 }  // extern "C"
 #endif  // __cplusplus

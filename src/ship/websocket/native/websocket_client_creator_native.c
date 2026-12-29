@@ -35,6 +35,7 @@ struct WebsocketClientCreatorNative {
   WebsocketCreatorObject obj;
 
   const char* uri;
+  const char* address;
   const TlsCertificateObject* tls_cert;
   const char* remote_ski;
   const char* remote_fingerprint;
@@ -53,6 +54,7 @@ static const WebsocketCreatorInterface websocket_creator_methods = {
 static EebusError NativeClientCreatorConstruct(
     WebsocketClientCreatorNative* self,
     const char* uri,
+    const char* address,
     const TlsCertificateObject* tls_cert,
     const char* remote_ski,
     const char* remote_fingerprint
@@ -61,6 +63,7 @@ static EebusError NativeClientCreatorConstruct(
 static EebusError NativeClientCreatorConstruct(
     WebsocketClientCreatorNative* self,
     const char* uri,
+    const char* address,
     const TlsCertificateObject* tls_cert,
     const char* remote_ski,
     const char* remote_fingerprint
@@ -69,6 +72,7 @@ static EebusError NativeClientCreatorConstruct(
   WEBSOCKET_CREATOR_INTERFACE(self) = &websocket_creator_methods;
 
   self->uri                = NULL;
+  self->address            = NULL;
   self->tls_cert           = tls_cert;
   self->remote_ski         = NULL;
   self->remote_fingerprint = NULL;
@@ -84,6 +88,11 @@ static EebusError NativeClientCreatorConstruct(
   }
 
   // StringCopy() gives NULL for NULL, so only a copy that fails for a given value is an error
+  self->address = StringCopy(address);
+  if ((address != NULL) && (self->address == NULL)) {
+    return kEebusErrorMemoryAllocate;
+  }
+
   self->remote_ski = StringCopy(remote_ski);
   if ((remote_ski != NULL) && (self->remote_ski == NULL)) {
     return kEebusErrorMemoryAllocate;
@@ -99,11 +108,12 @@ static EebusError NativeClientCreatorConstruct(
 
 WebsocketCreatorObject*
 WebsocketClientCreatorCreate(const char* uri, const TlsCertificateObject* tls_cert, const char* remote_ski) {
-  return WebsocketClientCreatorCreateWithFingerprint(uri, tls_cert, remote_ski, NULL);
+  return WebsocketClientCreatorCreateWithFingerprint(uri, NULL, tls_cert, remote_ski, NULL);
 }
 
 WebsocketCreatorObject* WebsocketClientCreatorCreateWithFingerprint(
     const char* uri,
+    const char* address,
     const TlsCertificateObject* tls_cert,
     const char* remote_ski,
     const char* remote_fingerprint
@@ -114,7 +124,8 @@ WebsocketCreatorObject* WebsocketClientCreatorCreateWithFingerprint(
     return NULL;
   }
 
-  if (NativeClientCreatorConstruct(websocket_creator, uri, tls_cert, remote_ski, remote_fingerprint) != kEebusErrorOk) {
+  if (NativeClientCreatorConstruct(websocket_creator, uri, address, tls_cert, remote_ski, remote_fingerprint)
+      != kEebusErrorOk) {
     WebsocketCreatorDelete(WEBSOCKET_CREATOR_OBJECT(websocket_creator));
     return NULL;
   }
@@ -127,6 +138,9 @@ static void Destruct(WebsocketCreatorObject* self) {
   StringDelete((char*)wsc->uri);
   wsc->uri = NULL;
 
+  StringDelete((char*)wsc->address);
+  wsc->address = NULL;
+
   StringDelete((char*)wsc->remote_ski);
   wsc->remote_ski = NULL;
 
@@ -136,5 +150,13 @@ static void Destruct(WebsocketCreatorObject* self) {
 
 static WebsocketObject* Create(WebsocketCreatorObject* self, WebsocketCallback cb, void* ctx) {
   WebsocketClientCreatorNative* const wsc = WEBSOCKET_CLIENT_CREATOR_NATIVE(self);
-  return WebsocketNativeClientOpen(wsc->uri, wsc->tls_cert, wsc->remote_ski, wsc->remote_fingerprint, cb, ctx);
+  return WebsocketNativeClientOpen(
+      wsc->uri,
+      wsc->address,
+      wsc->tls_cert,
+      wsc->remote_ski,
+      wsc->remote_fingerprint,
+      cb,
+      ctx
+  );
 }

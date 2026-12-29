@@ -35,9 +35,14 @@ extern "C" {
 WebsocketCreatorObject*
 WebsocketClientCreatorCreate(const char* uri, const TlsCertificateObject* tls_cert, const char* remote_ski);
 
-/** The fingerprint is mandatory for authentication when supplied. */
+/**
+ * The fingerprint is mandatory for authentication when supplied.
+ * The connection is made to the address, or to the host of the URI if the address is NULL. The host of the URI is
+ * what the peer is told in either case (Host header, Origin header and SNI).
+ */
 WebsocketCreatorObject* WebsocketClientCreatorCreateWithFingerprint(
     const char* uri,
+    const char* address,
     const TlsCertificateObject* tls_cert,
     const char* remote_ski,
     const char* remote_fingerprint

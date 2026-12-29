@@ -97,7 +97,7 @@ ShipConnectionApprovePendingHandshakeWithToken(ShipConnectionObject*, uint64_t, 
 }
 
 WebsocketCreatorObject*
-WebsocketClientCreatorCreateWithFingerprint(const char*, const TlsCertificateObject*, const char*, const char*) {
+WebsocketClientCreatorCreateWithFingerprint(const char*, const char*, const TlsCertificateObject*, const char*, const char*) {
   return nullptr;
 }
 

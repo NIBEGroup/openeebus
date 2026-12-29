@@ -51,6 +51,11 @@ set(ITEST_LIST
   close_timing
 )
 
+# Its nodes run in Docker containers, it is skipped if Docker is not available
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  list(APPEND ITEST_LIST address_change)
+endif()
+
 foreach(ITEST_NAME ${ITEST_LIST})
   math(EXPR ITEST_HEMS_PORT "${ITEST_PORT_BASE} + (${ITEST_INDEX} * 10)")
   math(EXPR ITEST_HP_PORT "${ITEST_HEMS_PORT} + 2")
@@ -65,6 +70,10 @@ foreach(ITEST_NAME ${ITEST_LIST})
     list(APPEND ITEST_LABELS three_node)
   endif()
   if(ITEST_NAME STREQUAL "hems_hp_ev_stress")
+    set(ITEST_TIMEOUT 1800)
+  endif()
+  if(ITEST_NAME STREQUAL "address_change")
+    list(APPEND ITEST_LABELS docker)
     set(ITEST_TIMEOUT 1800)
   endif()
   if(ITEST_NAME STREQUAL "close_timing")

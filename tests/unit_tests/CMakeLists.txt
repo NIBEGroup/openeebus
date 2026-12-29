@@ -39,6 +39,15 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/ship/mdns/mdns_entry
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/ship/mdns/ship_mdns
     ${EXECUTABLE_OUTPUT_PATH}/ship/mdns/ship_mdns)
 
+# Needs the avahi-client headers and avahi-common; skipped where they are not available
+if(NOT WIN32 AND NOT APPLE)
+  pkg_check_modules(AVAHI_TEST IMPORTED_TARGET avahi-client)
+  if(AVAHI_TEST_FOUND)
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/ship/mdns/ship_mdns_avahi
+        ${EXECUTABLE_OUTPUT_PATH}/ship/mdns/ship_mdns_avahi)
+  endif()
+endif()
+
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/ship/mdns/mdns_dns/mdns_dns_response
     ${EXECUTABLE_OUTPUT_PATH}/ship/mdns/mdns_dns/mdns_dns_response)
 

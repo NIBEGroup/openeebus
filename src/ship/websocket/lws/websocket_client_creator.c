@@ -32,6 +32,7 @@ struct WebsocketClientCreator {
   WebsocketCreatorObject obj;
 
   const char* uri;
+  const char* address;
   const TlsCertificateObject* tls_cert;
   const char* remote_ski;
   const char* remote_fingerprint;
@@ -50,6 +51,7 @@ static const WebsocketCreatorInterface websocket_creator_methods = {
 static void WebsocketClientCreatorConstruct(
     WebsocketClientCreator* self,
     const char* uri,
+    const char* address,
     const TlsCertificateObject* tls_cert,
     const char* remote_ski,
     const char* remote_fingerprint
@@ -58,6 +60,7 @@ static void WebsocketClientCreatorConstruct(
 void WebsocketClientCreatorConstruct(
     WebsocketClientCreator* self,
     const char* uri,
+    const char* address,
     const TlsCertificateObject* tls_cert,
     const char* remote_ski,
     const char* remote_fingerprint
@@ -66,6 +69,7 @@ void WebsocketClientCreatorConstruct(
   WEBSOCKET_CREATOR_INTERFACE(self) = &websocket_creator_methods;
 
   self->uri                = StringCopy(uri);
+  self->address            = StringCopy(address);
   self->tls_cert           = tls_cert;
   self->remote_ski         = StringCopy(remote_ski);
   self->remote_fingerprint = StringCopy(remote_fingerprint);
@@ -73,11 +77,12 @@ void WebsocketClientCreatorConstruct(
 
 WebsocketCreatorObject*
 WebsocketClientCreatorCreate(const char* uri, const TlsCertificateObject* tls_cert, const char* remote_ski) {
-  return WebsocketClientCreatorCreateWithFingerprint(uri, tls_cert, remote_ski, NULL);
+  return WebsocketClientCreatorCreateWithFingerprint(uri, NULL, tls_cert, remote_ski, NULL);
 }
 
 WebsocketCreatorObject* WebsocketClientCreatorCreateWithFingerprint(
     const char* uri,
+    const char* address,
     const TlsCertificateObject* tls_cert,
     const char* remote_ski,
     const char* remote_fingerprint
@@ -89,8 +94,9 @@ WebsocketCreatorObject* WebsocketClientCreatorCreateWithFingerprint(
     return NULL;
   }
 
-  WebsocketClientCreatorConstruct(websocket_creator, uri, tls_cert, remote_ski, remote_fingerprint);
-  if ((websocket_creator->uri == NULL) || ((remote_ski != NULL) && (websocket_creator->remote_ski == NULL))
+  WebsocketClientCreatorConstruct(websocket_creator, uri, address, tls_cert, remote_ski, remote_fingerprint);
+  if ((websocket_creator->uri == NULL) || ((address != NULL) && (websocket_creator->address == NULL))
+      || ((remote_ski != NULL) && (websocket_creator->remote_ski == NULL))
       || ((remote_fingerprint != NULL) && (websocket_creator->remote_fingerprint == NULL))) {
     WebsocketCreatorDelete(WEBSOCKET_CREATOR_OBJECT(websocket_creator));
     return NULL;
@@ -104,6 +110,9 @@ void Destruct(WebsocketCreatorObject* self) {
   StringDelete((char*)ws->uri);
   ws->uri = NULL;
 
+  StringDelete((char*)ws->address);
+  ws->address = NULL;
+
   StringDelete((char*)ws->remote_ski);
   ws->remote_ski = NULL;
 
@@ -113,5 +122,13 @@ void Destruct(WebsocketCreatorObject* self) {
 
 WebsocketObject* Create(WebsocketCreatorObject* self, WebsocketCallback cb, void* ctx) {
   WebsocketClientCreator* const wsc = WEBSOCKET_CLIENT_CREATOR(self);
-  return WebsocketClientOpenWithFingerprint(wsc->uri, wsc->tls_cert, wsc->remote_ski, wsc->remote_fingerprint, cb, ctx);
+  return WebsocketClientOpenWithFingerprint(
+      wsc->uri,
+      wsc->address,
+      wsc->tls_cert,
+      wsc->remote_ski,
+      wsc->remote_fingerprint,
+      cb,
+      ctx
+  );
 }

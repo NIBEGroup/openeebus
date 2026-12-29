@@ -42,6 +42,8 @@ extern "C" {
  * fires with kWebsocketCallbackTypeRead/Error/Close events from that thread.
  *
  * @param uri        Full WSS URI, e.g. "wss://192.168.1.10:4712/ship/".
+ * @param address    Address to connect to, NULL to connect to the host of the URI. The Host header is made of the URI
+ *                   in either case.
  * @param tls_cert   Our own certificate (DER) + private key (DER).
  * @param remote_ski Expected peer SKI (hex string), may be NULL if a fingerprint is given. Connection is closed
  *                   if the server's cert SKI does not match, unless a fingerprint is given.
@@ -55,6 +57,7 @@ extern "C" {
  */
 WebsocketObject* WebsocketNativeClientOpen(
     const char* uri,
+    const char* address,
     const TlsCertificateObject* tls_cert,
     const char* remote_ski,
     const char* remote_fingerprint,

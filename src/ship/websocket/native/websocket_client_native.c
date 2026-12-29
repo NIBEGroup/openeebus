@@ -48,6 +48,7 @@ struct WebsocketClientNative {
   WebsocketNative obj;
 
   char* uri;
+  char* address;             // Address to connect to, NULL for the host of the URI
   char* remote_ski;          // Expected SKI, NULL or empty if not given
   char* remote_fingerprint;  // Expected certificate fingerprint, NULL or empty if not given
   const TlsCertificateObject* tls_cert;
@@ -85,6 +86,7 @@ static void* ClientLoop(void* arg);
 static EebusError WebsocketNativeClientConstruct(
     WebsocketClientNative* self,
     const char* uri,
+    const char* address,
     const TlsCertificateObject* tls_cert,
     const char* remote_ski,
     const char* remote_fingerprint,
@@ -96,6 +98,7 @@ static EebusError WebsocketNativeClientTryStart(WebsocketClientNative* self);
 static EebusError WebsocketNativeClientConstruct(
     WebsocketClientNative* self,
     const char* uri,
+    const char* address,
     const TlsCertificateObject* tls_cert,
     const char* remote_ski,
     const char* remote_fingerprint,
@@ -108,6 +111,7 @@ static EebusError WebsocketNativeClientConstruct(
   WEBSOCKET_INTERFACE(self) = &kNativeClientMethods;
 
   self->uri                = NULL;
+  self->address            = NULL;
   self->remote_ski         = NULL;
   self->remote_fingerprint = NULL;
   self->tls_cert           = tls_cert;
@@ -128,8 +132,13 @@ static EebusError WebsocketNativeClientConstruct(
     return kEebusErrorMemoryAllocate;
   }
 
-  // Either one can be left out, whether the peer is known by one of them is decided in OnPeer()
   // StringCopy() gives NULL for NULL, so only a copy that fails for a given value is an error
+  self->address = StringCopy(address);
+  if ((address != NULL) && (self->address == NULL)) {
+    return kEebusErrorMemoryAllocate;
+  }
+
+  // Either one can be left out, whether the peer is known by one of them is decided in OnPeer()
   self->remote_ski = StringCopy(remote_ski);
   if ((remote_ski != NULL) && (self->remote_ski == NULL)) {
     return kEebusErrorMemoryAllocate;
@@ -152,6 +161,7 @@ static EebusError WebsocketNativeClientTryStart(WebsocketClientNative* self) {
 
 WebsocketObject* WebsocketNativeClientOpen(
     const char* uri,
+    const char* address,
     const TlsCertificateObject* tls_cert,
     const char* remote_ski,
     const char* remote_fingerprint,
@@ -163,7 +173,8 @@ WebsocketObject* WebsocketNativeClientOpen(
     return NULL;
   }
 
-  if (WebsocketNativeClientConstruct(self, uri, tls_cert, remote_ski, remote_fingerprint, cb, ctx) != kEebusErrorOk) {
+  if (WebsocketNativeClientConstruct(self, uri, address, tls_cert, remote_ski, remote_fingerprint, cb, ctx)
+      != kEebusErrorOk) {
     WebsocketDelete(WEBSOCKET_OBJECT(self));
     return NULL;
   }
@@ -183,6 +194,9 @@ static void Destruct(WebsocketObject* self) {
 
   StringDelete(client->uri);
   client->uri = NULL;
+
+  StringDelete(client->address);
+  client->address = NULL;
 
   StringDelete(client->remote_ski);
   client->remote_ski = NULL;
@@ -378,8 +392,9 @@ static bool EstablishConnection(WebsocketClientNative* self) {
   // Bounded and abortable, so a dead network cannot keep Destruct() waiting.
   // The socket is published only once connected, so Close() never shuts down a connecting one
   const uint32_t connect_timeout_ms = EEBUS_NATIVE_WS_CONNECT_TIMEOUT_MS;
+  const char* const target          = (self->address != NULL) ? self->address : host;
   EebusSocketObject* const socket
-      = EebusSocketCreateConnection(host, port, connect_timeout_ms, ClientConnectAborted, ws);
+      = EebusSocketCreateConnection(target, port, connect_timeout_ms, ClientConnectAborted, ws);
   if (socket == NULL) {
     WebsocketNativeReportError(ws, "TCP connect failed");
     return false;
