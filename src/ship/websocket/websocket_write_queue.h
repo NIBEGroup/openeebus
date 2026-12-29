@@ -42,7 +42,7 @@ extern "C" {
  * docs/configuration.md.
  */
 #ifndef EEBUS_WEBSOCKET_WRITE_QUEUE_SIZE
-#define EEBUS_WEBSOCKET_WRITE_QUEUE_SIZE 1024
+#define EEBUS_WEBSOCKET_WRITE_QUEUE_SIZE 100
 #endif
 
 /**
