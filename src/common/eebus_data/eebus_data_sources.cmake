@@ -1,5 +1,7 @@
 
-set(EEBUS_DATA_SOURCES 
+set(EEBUS_DATA_SOURCES
+  ${CMAKE_CURRENT_LIST_DIR}/../json/json_parse.c
+  ${CMAKE_CURRENT_LIST_DIR}/../json/json_print.c
   ${CMAKE_CURRENT_LIST_DIR}/eebus_data_date_time.c
   ${CMAKE_CURRENT_LIST_DIR}/eebus_data_base.c
   ${CMAKE_CURRENT_LIST_DIR}/eebus_data_bool.c

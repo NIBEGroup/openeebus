@@ -105,11 +105,24 @@ EebusError AddSubscription(
 ) {
   SubscriptionManager* const sm = SUBSCRIPTION_MANAGER(self);
 
+  // The request comes from a remote device: any of its parts can be missing
+  if (data == NULL) {
+    return kEebusErrorInputArgumentNull;
+  }
+
+  if (!FeatureAddressIsValid(data->server_address) || !FeatureAddressIsValid(data->client_address)) {
+    return kEebusErrorInputArgument;
+  }
+
   FeatureLocalObject* const server_feature
       = DEVICE_LOCAL_GET_FEATURE_WITH_ADDRESS(sm->local_device, data->server_address);
 
   FeatureRemoteObject* const client_feature
       = DEVICE_REMOTE_GET_FEATURE_WITH_ADDRESS(remote_device, data->client_address);
+
+  if ((server_feature == NULL) || (client_feature == NULL)) {
+    return kEebusErrorNoChange;
+  }
 
   if (data->server_feature_type != NULL) {
     if (!FeatureParametersMatch(FEATURE(server_feature), kRoleTypeServer, *data->server_feature_type)) {
@@ -149,6 +162,15 @@ EebusError RemoveSubscription(
     const SubscriptionManagementDeleteCallType* data
 ) {
   SubscriptionManager* const sm = SUBSCRIPTION_MANAGER(self);
+
+  // The request comes from a remote device: any of its parts can be missing
+  if (data == NULL) {
+    return kEebusErrorInputArgumentNull;
+  }
+
+  if (!FeatureAddressIsValid(data->client_address) || !FeatureAddressIsValid(data->server_address)) {
+    return kEebusErrorInputArgument;
+  }
 
   // According to the spec 7.4.4
   // a. The absence of "subscriptionDelete.clientAddress.device" SHALL be treated as if it was
@@ -283,8 +305,10 @@ EebusError AddSubscriptionEntries(
   for (size_t i = 0; i < FeatureLinkContainerGetSize(&self->subscription_entries); ++i) {
     const FeatureLink* const se = FeatureLinkContainerGetElement(&self->subscription_entries, i);
     if (FeatureLinkRemoteDeviceMatch(se, device_remote)) {
-      subscription_entry[i] = CreateSubscriptionEntryData(se);
-      if (subscription_entry[i] == NULL) {
+      // Index by the number of entries stored so far, not by the position in the container,
+      // which also holds the entries of other devices
+      subscription_entry[subscription_data->subscription_entry_size] = CreateSubscriptionEntryData(se);
+      if (subscription_entry[subscription_data->subscription_entry_size] == NULL) {
         return kEebusErrorMemoryAllocate;
       }
 

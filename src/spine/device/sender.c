@@ -24,7 +24,6 @@
 #include "src/common/debug.h"
 #include "src/common/eebus_arguments.h"
 #include "src/common/eebus_malloc.h"
-#include "src/common/json.h"
 #include "src/ship/api/data_writer_interface.h"
 #include "src/spine/api/sender_interface.h"
 #include "src/spine/model/node_management_types.h"
@@ -230,7 +229,7 @@ EebusError SendSpineMessage(
   SENDER_DEBUG_PRINTF("%s: sending %s\n", __func__, msg);
 
   DATA_WRITER_WRITE_MESSAGE(self->writer, (uint8_t*)msg, strlen(msg) + 1);
-  JsonFree((void*)msg);
+  EEBUS_FREE((void*)msg);
   EEBUS_FREE(p_cmd);
 
   return kEebusErrorOk;

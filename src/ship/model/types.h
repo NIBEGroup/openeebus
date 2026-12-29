@@ -23,7 +23,7 @@
 
 #include <stdint.h>
 
-#include "model.h"
+#include "ship_message.h"
 
 #ifdef __cplusplus
 extern "C" {

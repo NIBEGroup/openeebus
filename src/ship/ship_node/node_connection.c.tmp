@@ -11,3 +11,5 @@ void ScheduleRetry(uint32_t delay_ms)
 bool OnHandshakeComplete()
 EebusError ClientConnect(WebsocketCreatorObject* wsc, const char* ship_id)
 EebusError ServerConnect(WebsocketCreatorObject* wsc, const char* ship_id)
+void OnInboundHandshake(bool started)
+bool IsInboundHandshake() const

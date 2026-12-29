@@ -57,7 +57,12 @@ bool FeatureAddressIsValid(const FeatureAddressType* addr) {
     return false;
   }
 
-  return (addr->feature != NULL) && (addr->entity != NULL) && (addr->entity_size != 0);
+  const EntityAddressType entity_addr = {
+      .entity      = addr->entity,
+      .entity_size = addr->entity_size,
+  };
+
+  return (addr->feature != NULL) && EntityAddressIsValid(&entity_addr);
 }
 
 FeatureAddressType* FeatureAddressCopy(const FeatureAddressType* self) {

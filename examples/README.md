@@ -14,6 +14,10 @@ Provides sample code for the following use cases:
 1. LPC (EG);
 2. MPC (MA);
 3. OHPCF (CEM).
+# FreeRTOS + lwIP example
+Runs a heat pump with the LPC and MPC use cases on FreeRTOS, lwIP and mbedTLS, without libwebsockets.
+It contains the lwIP and mbedTLS configuration and the socket layer that the `LWIP` backend needs,
+see [freertos_lwip/README.md](freertos_lwip/README.md).
 # OHPCF CLI example
 The existing example has no business logic responsible for state change,
 all the actions to be performed in a kind of "forced mode" via CLI.

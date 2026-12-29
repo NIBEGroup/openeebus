@@ -34,7 +34,17 @@ extern "C" {
 /** Thread starting routine type definition */
 typedef void* (*EebusThreadRoutine)(void*);
 
-EebusThreadObject* EebusThreadCreate(EebusThreadRoutine routine, void* parameters, size_t stack_size);
+/**
+ * @brief Creates a thread and starts it
+ * @param routine Function that the thread runs, it must not be NULL
+ * @param parameters Argument that is passed to the routine
+ * @param stack_size Stack size in bytes, it is used on FreeRTOS only
+ * @param name Name of the thread for debugging, e.g. in a FreeRTOS task list. The FreeRTOS implementation copies it
+ *        and cuts it to configMAX_TASK_NAME_LEN - 1 characters, so keep it short. NULL gives "EebusThread". The POSIX
+ *        implementation ignores it.
+ * @return The thread, or NULL on failure. Release it with EebusThreadDelete(), after EEBUS_THREAD_JOIN().
+ */
+EebusThreadObject* EebusThreadCreate(EebusThreadRoutine routine, void* parameters, size_t stack_size, const char* name);
 
 static inline void EebusThreadDelete(EebusThreadObject* eebus_thread) {
   if (eebus_thread != NULL) {

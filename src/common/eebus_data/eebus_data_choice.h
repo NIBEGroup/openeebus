@@ -94,6 +94,30 @@ extern const EebusDataInterface eebus_data_choice_methods;
  */
 #define EEBUS_DATA_CHOICE_ELEMENT_EMPTY(ed_name) EEBUS_DATA_STUB(ed_name)
 
+/**
+ * @brief The end of a Data Choice configuration that does not have all the elements
+ *
+ * The type id of an element of a Data Choice is its position in the table, which is a problem for a table that is
+ * smaller because the elements that are not used are left out. With this end record, the table is followed by a list
+ * of type ids instead: the type id of the element at position i is type_ids[i]. A type id that is not in the list is
+ * a function that is not supported and is treated as an empty element (see EebusDataChoiceGetElement()).
+ * @param type_ids Array of uint8_t, one type id for each element of the table
+ */
+#define EEBUS_DATA_CHOICE_END(type_ids) \
+  {                                     \
+      .name     = NULL,                 \
+      .metadata = (type_ids),           \
+  }
+
+/**
+ * @brief Gets the element of a Data Choice configuration with a type id
+ * @param choice_cfg Data Choice configuration, an array that ends with EEBUS_DATA_END or EEBUS_DATA_CHOICE_END()
+ * @param type_id Type id of the element
+ * @return The element. NULL if the type id is not valid for the table. If the table ends with
+ *         EEBUS_DATA_CHOICE_END(), a stub element for a type id that is not in its list.
+ */
+const EebusDataCfg* EebusDataChoiceGetElement(const EebusDataCfg* choice_cfg, int32_t type_id);
+
 #ifdef __cplusplus
 }
 #endif  // __cplusplus

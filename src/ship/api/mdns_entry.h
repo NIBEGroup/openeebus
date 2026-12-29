@@ -143,12 +143,74 @@ void MdnsEntryDeallocator(void* p);
 
 EebusError MdnsEntrySetHost(MdnsEntry* entry, const char* host);
 
-void MdnsEntrySetPort(MdnsEntry* entry, int port);
+void MdnsEntrySetPort(MdnsEntry* entry, uint16_t port);
 
 EebusError MdnsEntryParseTxtRecord(MdnsEntry* entry, const char* txt_record, uint16_t txt_record_size);
 
-EebusError
-MdnsEntrySetValue(MdnsEntry* entry, const char* key_ptr, size_t key_size, const char* value_ptr, size_t value_size);
+/** Number of the TXT keys that MdnsEntry stores: txtvers, id, path, ski, register, brand, type, model */
+#define MDNS_ENTRY_TXT_KEYS_NUM 8
+
+/**
+ * @brief Values of one received TXT record, collected before they are stored in an entry.
+ *
+ * Collecting the values first lets the backends update an entry as a whole: it gets either all the values of the
+ * record or none of them. Use it like this:
+ * @code
+ * MdnsEntryTxtRecordState state = {0};
+ * for each item of the record {
+ *   if (MdnsEntryTxtRecordAdd(&state, key, key_len, value, value_len) == kEebusErrorMemoryAllocate) {
+ *     MdnsEntryTxtRecordDiscard(&state);
+ *     return;
+ *   }
+ * }
+ * MdnsEntryTxtRecordCommit(entry, &state);
+ * @endcode
+ * Zero-initialize it for every record and end it with MdnsEntryTxtRecordCommit() or MdnsEntryTxtRecordDiscard(),
+ * otherwise the collected values are leaked.
+ */
+typedef struct MdnsEntryTxtRecordState {
+  uint32_t seen_keys;                     /**< Bit i is set once the i-th key has been collected */
+  char* pending[MDNS_ENTRY_TXT_KEYS_NUM]; /**< Copies of the collected values, owned by the state */
+} MdnsEntryTxtRecordState;
+
+/**
+ * @brief Collects the value of an item of a received TXT record. The entry is not changed.
+ * If a key occurs more than once in the record, only its first occurrence is used (RFC 6763, 6.4), so all mDNS
+ * backends give the same result for the same record. Later occurrences are ignored and reported as success.
+ *
+ * @param state State of the record
+ * @param key_ptr Key of the item (not NUL terminated)
+ * @param key_len Length of the key
+ * @param value_ptr Value of the item (not NUL terminated)
+ * @param value_len Length of the value
+ * @return kEebusErrorOk on success,
+ *         kEebusErrorParse for an unsupported key (also a prefix of a supported one) or an empty value,
+ *         kEebusErrorMemoryAllocate if the value could not be copied,
+ *         kEebusErrorInputArgumentNull if the state is NULL
+ */
+EebusError MdnsEntryTxtRecordAdd(
+    MdnsEntryTxtRecordState* state,
+    const char* key_ptr,
+    size_t key_len,
+    const char* value_ptr,
+    size_t value_len
+);
+
+/**
+ * @brief Stores the collected values in the entry, replacing the values it has for the same keys.
+ * It cannot fail, so the entry is updated as a whole. The state is empty afterwards.
+ *
+ * @param entry Entry to store the values in
+ * @param state State of the record, with the values collected by MdnsEntryTxtRecordAdd()
+ */
+void MdnsEntryTxtRecordCommit(MdnsEntry* entry, MdnsEntryTxtRecordState* state);
+
+/**
+ * @brief Frees the collected values without changing any entry. The state is empty afterwards.
+ *
+ * @param state State of the record, with the values collected by MdnsEntryTxtRecordAdd()
+ */
+void MdnsEntryTxtRecordDiscard(MdnsEntryTxtRecordState* state);
 
 bool MdnsEntryIsValid(const MdnsEntry* entry);
 

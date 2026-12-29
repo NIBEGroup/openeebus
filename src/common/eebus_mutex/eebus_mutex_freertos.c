@@ -18,13 +18,14 @@
  * @brief FreeRTOS Eebus Mutex implementation
  */
 
-#include <freertos/FreeRTOS.h>
-#include <freertos/semphr.h>
+#include <stdbool.h>
 
 #include "src/common/api/eebus_mutex_interface.h"
 #include "src/common/eebus_errors.h"
 #include "src/common/eebus_malloc.h"
 #include "src/common/eebus_mutex/eebus_mutex.h"
+#include "src/common/freertos/freertos.h"
+#include "src/common/freertos/semphr.h"
 
 typedef struct EebusMutex EebusMutex;
 

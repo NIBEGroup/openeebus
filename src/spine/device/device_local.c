@@ -48,6 +48,16 @@
 #include "src/spine/node_management/node_management.h"
 #include "src/spine/subscription/subscription_manager.h"
 
+/**
+ * Stack size of the device thread in bytes, can be overridden with a compile definition.
+ * 10 KB: datagram processing runs use-case event handlers synchronously, which build and serialize reply datagrams
+ * via recursive JSON calls - 4 KB overflows the stack (observed on ESP32 while processing nodeManagementUseCaseData
+ * and sending the DeviceDiagnosis subscription).
+ */
+#ifndef EEBUS_DEVICE_LOCAL_STACK_SIZE
+#define EEBUS_DEVICE_LOCAL_STACK_SIZE (10 * 1024)
+#endif
+
 /** Set DEVICE_LOCAL_DEBUG 1 to enable debug prints */
 #ifndef DEVICE_LOCAL_DEBUG
 #define DEVICE_LOCAL_DEBUG 0
@@ -400,11 +410,7 @@ EebusError DeviceLocalTryStart(DeviceLocal* self) {
     return kEebusErrorMemory;
   }
 
-  // 10 KB: datagram processing runs use-case event handlers synchronously,
-  // which build and serialize reply datagrams via recursive cJSON calls -
-  // 4 KB overflows the stack (observed on ESP32 while processing
-  // nodeManagementUseCaseData and sending the DeviceDiagnosis subscription)
-  self->thread = EebusThreadCreate(DeviceLocalLoop, self, 10 * 1024);
+  self->thread = EebusThreadCreate(DeviceLocalLoop, self, EEBUS_DEVICE_LOCAL_STACK_SIZE, "DeviceLocal");
   if (self->thread == NULL) {
     DEVICE_LOCAL_DEBUG_PRINTF("%s(), start thread failed\n", __func__);
     return kEebusErrorThread;
@@ -912,7 +918,7 @@ EebusError ProcessCmd(
 
   // Check if this is a write with an existing binding and if write is allowed on this feature
   if (message.cmd_classifier == kCommandClassifierTypeWrite) {
-    // TODO: Check function operations
+    // The operations the function allows are checked by the feature before the write is approved or applied
 
     const BindingManagerObject* const bm          = DEVICE_LOCAL_GET_BINDING_MANAGER(self);
     const FeatureAddressType* local_feature_addr  = FEATURE_GET_ADDRESS(FEATURE_OBJECT(local_feature));
@@ -932,24 +938,10 @@ EebusError ProcessCmd(
 }
 
 EebusError ProcessDatagram(DeviceLocalObject* self, const DatagramType* datagram, DeviceRemoteObject* remote_device) {
-  if (datagram == NULL) {
-    DEVICE_LOCAL_DEBUG_PRINTF("%s(), datagram is NULL\n", __func__);
-    return kEebusErrorInputArgumentNull;
-  }
-
-  if (datagram->header == NULL) {
-    DEVICE_LOCAL_DEBUG_PRINTF("%s(), datagram has no header\n", __func__);
-    return kEebusErrorInputArgumentNull;
-  }
-
-  if (datagram->header->cmd_classifier == NULL) {
-    DEVICE_LOCAL_DEBUG_PRINTF("%s(), datagram has no cmd_classifier\n", __func__);
-    return kEebusErrorInputArgumentNull;
-  }
-
-  if ((datagram->payload == NULL) || (datagram->payload->cmd == NULL) || (datagram->payload->cmd_size == 0)) {
-    DEVICE_LOCAL_DEBUG_PRINTF("%s(), datagram has no payload\n", __func__);
-    return kEebusErrorInputArgumentNull;
+  // The datagram comes from a remote device: any part of it can be missing, ProcessCmd() reads the header addresses
+  if (!DatagramIsValid(datagram)) {
+    DEVICE_LOCAL_DEBUG_PRINTF("%s(), datagram is invalid\n", __func__);
+    return kEebusErrorInputArgument;
   }
 
   if (remote_device == NULL) {
@@ -959,11 +951,6 @@ EebusError ProcessDatagram(DeviceLocalObject* self, const DatagramType* datagram
 
   EebusError err = kEebusErrorOk;
   for (size_t i = 0; i < datagram->payload->cmd_size; ++i) {
-    if (datagram->payload->cmd[i] == NULL) {
-      DEVICE_LOCAL_DEBUG_PRINTF("%s(), command is NULL\n", __func__);
-      return kEebusErrorInputArgumentNull;
-    }
-
     err = ProcessCmd(self, datagram, datagram->payload->cmd[i], remote_device);
     if (err != kEebusErrorOk) {
       DEVICE_LOCAL_DEBUG_PRINTF("%s(), error processing command: %d\n", __func__, err);

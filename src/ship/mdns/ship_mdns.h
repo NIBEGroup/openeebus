@@ -35,7 +35,7 @@ ShipMdnsObject* ShipMdnsCreate(
     const char* ski,
     const EebusDeviceInfo* device_info,
     const char* service_name,
-    int port,
+    uint16_t port,
     OnMdnsEntriesFoundCallback cb,
     void* ctx
 );

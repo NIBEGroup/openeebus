@@ -21,11 +21,20 @@
 #ifndef SRC_SHIP_WEBSOCKET_WEBSOCKET_H_
 #define SRC_SHIP_WEBSOCKET_WEBSOCKET_H_
 
+#include "src/common/eebus_malloc.h"
 #include "src/ship/api/websocket_interface.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif  // __cplusplus
+
+typedef struct {
+  const char* ski;
+  const char* fingerprint;
+} WebsocketPeerIdentity;
+
+/** @brief Borrowed TLS peer identity. The strings are owned by the WebSocket connection. */
+const WebsocketPeerIdentity* WebsocketGetStoredPeerIdentity(const WebsocketObject* self);
 
 static inline void WebsocketDelete(WebsocketObject* self) {
   if (self != NULL) {

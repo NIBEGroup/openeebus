@@ -28,36 +28,43 @@
 #include "src/common/eebus_data/eebus_data_base.h"
 #include "src/common/eebus_data/eebus_data_util.h"
 #include "src/common/eebus_malloc.h"
+#include "src/common/json/json_parse.h"
+#include "src/common/json/json_print.h"
 
 static bool SelectorsMatch(
-    const EebusDataCfg* cfg, const void* base_addr, const EebusDataCfg* selectors_cfg, const void* selectors_base_addr);
+    const EebusDataCfg* cfg,
+    const void* base_addr,
+    const EebusDataCfg* selectors_cfg,
+    const void* selectors_base_addr
+);
+size_t EebusDataSequencePrintJsonItem(const EebusDataCfg* cfg, const void* base_addr, char* s, size_t s_size);
 
 const EebusDataInterface eebus_data_sequence_methods = {
-    .create_empty          = EebusDataBaseCreateEmpty,
-    .parse                 = EebusDataBaseParse,
-    .print_unformatted     = EebusDataBasePrintUnformatted,
-    .from_json_object_item = EebusDataSequenceFromJsonObjectItem,
-    .from_json_object      = EebusDataBaseFromJsonObject,
-    .to_json_object_item   = EebusDataSequenceToJsonObjectItem,
-    .to_json_object        = EebusDataBaseToJsonObject,
-    .copy                  = EebusDataBaseCopy,
-    .compare               = EebusDataSequenceCompare,
-    .is_null               = EebusDataSequenceIsNull,
-    .is_empty              = EebusDataSequenceIsEmpty,
-    .has_identifiers       = EebusDataSequenceHasIdentifiers,
-    .selectors_match       = SelectorsMatch,
-    .identifiers_match     = EebusDataSequenceIdentifiersMatch,
-    .read_elements         = EebusDataSequenceReadElements,
-    .write                 = EebusDataSequenceWrite,
-    .write_elements        = EebusDataSequenceWriteElements,
-    .write_partial         = EebusDataSequenceWritePartial,
-    .delete_elements       = EebusDataSequenceDeleteElements,
-    .delete_partial        = EebusDataBaseDeletePartial,
-    .delete_               = EebusDataSequenceDelete,
+    .create_empty      = EebusDataBaseCreateEmpty,
+    .parse             = EebusDataBaseParse,
+    .parse_json_item   = EebusDataSequenceParseJsonItem,
+    .parse_json        = EebusDataBaseParseJson,
+    .print_unformatted = EebusDataBasePrintUnformatted,
+    .print_json_item   = EebusDataSequencePrintJsonItem,
+    .copy              = EebusDataBaseCopy,
+    .compare           = EebusDataSequenceCompare,
+    .is_null           = EebusDataSequenceIsNull,
+    .is_empty          = EebusDataSequenceIsEmpty,
+    .has_identifiers   = EebusDataSequenceHasIdentifiers,
+    .selectors_match   = SelectorsMatch,
+    .identifiers_match = EebusDataSequenceIdentifiersMatch,
+    .read_elements     = EebusDataSequenceReadElements,
+    .write             = EebusDataSequenceWrite,
+    .write_elements    = EebusDataSequenceWriteElements,
+    .write_partial     = EebusDataSequenceWritePartial,
+    .delete_elements   = EebusDataSequenceDeleteElements,
+    .delete_partial    = EebusDataBaseDeletePartial,
+    .delete_           = EebusDataSequenceDelete,
 };
 
-EebusError EebusDataSequenceFromJsonObjectItem(const EebusDataCfg* cfg, void* base_addr, const JsonObject* json_obj) {
-  if (!JsonIsArray(json_obj)) {
+EebusError EebusDataSequenceParseJsonItem(const EebusDataCfg* cfg, void* base_addr, const char* s, const char** end) {
+  s = JsonParseSkipWhitespace(s);
+  if (*s != '[') {
     return kEebusErrorParse;
   }
 
@@ -66,43 +73,76 @@ EebusError EebusDataSequenceFromJsonObjectItem(const EebusDataCfg* cfg, void* ba
     return kEebusErrorMemoryAllocate;
   }
 
-  const EebusDataCfg* cfg_first = (const EebusDataCfg*)cfg->metadata;
+  const EebusDataCfg* const cfg_first = (const EebusDataCfg*)cfg->metadata;
+
+  if (cfg_first->name == NULL) {
+    const char* p = JsonParseSkipWhitespace(s + 1);
+    if (*p != ']') {
+      return kEebusErrorParse;
+    }
+  }
+
   for (const EebusDataCfg* cfg_it = cfg_first; cfg_it->name != NULL; ++cfg_it) {
-    const EebusError ret = EEBUS_DATA_FROM_JSON_OBJECT(cfg_it, buf, json_obj, false);
+    const EebusError ret = EEBUS_DATA_PARSE_JSON(cfg_it, buf, s, false);
     if (ret != kEebusErrorOk) {
       return ret;
     }
   }
 
+  const char* const after = JsonParseSkipValue(s);
+  if (after == NULL) {
+    return kEebusErrorParse;
+  }
+
+  *end = after;
   return kEebusErrorOk;
 }
 
-EebusError EebusDataSequenceToJsonObjectItem(const EebusDataCfg* cfg, const void* base_addr, JsonObject** json_obj) {
-  const void** const buf = (const void**)((const uint8_t*)base_addr + cfg->offset);
-  if (*buf == NULL) {
-    *json_obj = NULL;
-    return kEebusErrorOk;
+size_t EebusDataSequencePrintJsonItem(const EebusDataCfg* cfg, const void* base_addr, char* s, size_t s_size) {
+  const void** const ptr = (const void**)((const uint8_t*)base_addr + cfg->offset);
+  if (*ptr == NULL) {
+    return 0;
   }
 
-  *json_obj = JsonCreateArray();
-  if (*json_obj == NULL) {
-    return kEebusErrorMemoryAllocate;
-  }
+  size_t pos = JsonPrintChar(s, 0, s_size, '[');
+
+  bool first = true;
 
   const EebusDataCfg* const cfg_first = (const EebusDataCfg*)cfg->metadata;
   for (const EebusDataCfg* cfg_it = cfg_first; cfg_it->name != NULL; ++cfg_it) {
-    EebusError ret = EEBUS_DATA_TO_JSON_OBJECT(cfg_it, *buf, *json_obj, false);
-    if (ret != kEebusErrorOk) {
-      JsonDelete(*json_obj);
-      return ret;
+    if (EEBUS_DATA_IS_NULL(cfg_it, *ptr)) {
+      continue;
     }
+
+    if (!first) {
+      pos = JsonPrintChar(s, pos, s_size, ',');
+    }
+
+    first = false;
+
+    pos = JsonPrintChar(s, pos, s_size, '{');
+
+    if (cfg_it->name[0] != '\0') {
+      const size_t key_rem = ((s != NULL) && (pos < s_size)) ? s_size - pos : 0;
+      pos += JsonPrintQuotedLiteral(cfg_it->name, (s != NULL) ? s + pos : NULL, key_rem);
+      pos = JsonPrintChar(s, pos, s_size, ':');
+    }
+
+    const size_t val_rem = ((s != NULL) && (pos < s_size)) ? s_size - pos : 0;
+    pos += EEBUS_DATA_PRINT_JSON_ITEM(cfg_it, *ptr, (s != NULL) ? s + pos : NULL, val_rem);
+
+    pos = JsonPrintChar(s, pos, s_size, '}');
   }
 
-  return kEebusErrorOk;
+  return JsonPrintChar(s, pos, s_size, ']');
 }
 
 bool EebusDataSequenceCompare(
-    const EebusDataCfg* a_cfg, const void* a_base_addr, const EebusDataCfg* b_cfg, const void* b_base_addr) {
+    const EebusDataCfg* a_cfg,
+    const void* a_base_addr,
+    const EebusDataCfg* b_cfg,
+    const void* b_base_addr
+) {
   if (!EEBUS_DATA_TYPE_EQ(a_cfg, b_cfg)) {
     return false;
   }
@@ -193,8 +233,12 @@ const EebusDataCfg* EebusDataSequenceGetFieldCfg(const EebusDataCfg* cfg, const 
   return NULL;
 }
 
-bool SelectorsMatch(const EebusDataCfg* cfg, const void* base_addr, const EebusDataCfg* selectors_cfg,
-    const void* selectors_base_addr) {
+bool SelectorsMatch(
+    const EebusDataCfg* cfg,
+    const void* base_addr,
+    const EebusDataCfg* selectors_cfg,
+    const void* selectors_base_addr
+) {
   if (!EEBUS_DATA_IS_SEQUENCE(selectors_cfg)) {
     return false;
   }
@@ -255,8 +299,13 @@ bool EebusDataSequenceIdentifiersMatch(const EebusDataCfg* cfg, const void* base
   return true;
 }
 
-EebusError EebusDataSequenceReadElements(const EebusDataCfg* cfg, const void* base_addr, void* dst_base_addr,
-    const EebusDataCfg* elements_cfg, const void* elements_base_addr) {
+EebusError EebusDataSequenceReadElements(
+    const EebusDataCfg* cfg,
+    const void* base_addr,
+    void* dst_base_addr,
+    const EebusDataCfg* elements_cfg,
+    const void* elements_base_addr
+) {
   if (!EEBUS_DATA_IS_SEQUENCE(elements_cfg)) {
     return kEebusErrorInputArgument;
   }
@@ -394,7 +443,11 @@ EebusError EebusDataSequenceWritePartial(
 }
 
 void EebusDataSequenceDeleteElements(
-    const EebusDataCfg* cfg, void* base_addr, const EebusDataCfg* elements_cfg, const void* elements_base_addr) {
+    const EebusDataCfg* cfg,
+    void* base_addr,
+    const EebusDataCfg* elements_cfg,
+    const void* elements_base_addr
+) {
   if (!EEBUS_DATA_IS_SEQUENCE(elements_cfg)) {
     return;
   }
@@ -426,7 +479,7 @@ void EebusDataSequenceDeleteElements(
 
 void EebusDataSequenceDelete(const EebusDataCfg* cfg, void* base_addr) {
   void** const buf = (void**)((uint8_t*)base_addr + cfg->offset);
-  if (*buf == NULL) {
+  if ((buf == NULL) || (*buf == NULL)) {
     return;
   }
 

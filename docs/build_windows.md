@@ -21,14 +21,9 @@ This document explains how to build and run OpenEEBUS by NIBE on a Windows syste
    vcpkg install openssl:x64-windows
    ```
 
-1. Install libwebsockets
+1. Install libwebsockets, unless you build with the [native WebSocket backend](native_websocket.md)
    ```pwsh
    vcpkg install libwebsockets:x64-windows 
-   ```
-
-1. Install cjson
-   ```pwsh
-   vcpkg install cjson:x64-windows 
    ```
 
 1. Install Google Test
@@ -91,11 +86,7 @@ Building it on Windows may require some extra steps related to enabling mDNS and
    netsh advfirewall firewall add rule name="Heat Pump EEBUS" dir=in action=allow protocol=TCP localport=4711
    ```
 
-# Running the Unit Tests
+# Testing
 
-Running unit tests on Windows slightly differs from how it's done on other platforms.
-
-```pwsh
-cd .\build
-ctest run -C Debug
-```
+See [Testing](testing.md) for the test layout and commands to build and run unit and integration tests,
+including configuration selection for Visual Studio builds.

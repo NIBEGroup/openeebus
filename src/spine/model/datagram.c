@@ -20,7 +20,6 @@
 
 #include "src/spine/model/datagram.h"
 
-#include "src/common/eebus_arguments.h"
 #include "src/common/eebus_data/eebus_data.h"
 #include "src/spine/model/feature_types.h"
 #include "src/spine/model/model.h"
@@ -46,8 +45,16 @@ bool DatagramHeaderIsValid(const HeaderType* header) {
 }
 
 bool DatagramPayloadIsValid(const PayloadType* payload) {
-  UNUSED(payload);
-  // TODO: Implement function
+  if ((payload == NULL) || (payload->cmd == NULL) || (payload->cmd_size == 0)) {
+    return false;
+  }
+
+  for (size_t i = 0; i < payload->cmd_size; ++i) {
+    if (payload->cmd[i] == NULL) {
+      return false;
+    }
+  }
+
   return true;
 }
 

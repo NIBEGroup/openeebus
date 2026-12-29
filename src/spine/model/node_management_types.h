@@ -263,20 +263,39 @@ struct UseCaseFilterType {
 };
 
 NodeManagementDetailedDiscoveryDeviceInformationType* NodeManagementDetailedDiscoveryDeviceInformationCreate(
-    const char* device_addr, const DeviceTypeType* device_type, const NetworkManagementFeatureSetType* feature_set);
+    const char* device_addr,
+    const DeviceTypeType* device_type,
+    const NetworkManagementFeatureSetType* feature_set
+);
 
 NodeManagementDetailedDiscoveryEntityInformationType* NodeManagementDetailedDiscoveryEntityInformationCreate(
-    const EntityAddressType* entity_addr, EntityTypeType entity_type);
+    const EntityAddressType* entity_addr,
+    EntityTypeType entity_type
+);
 
 NodeManagementDetailedDiscoveryFeatureInformationType* NodeManagementDetailedDiscoveryFeatureInformationCreate(
-    const FeatureAddressType* feature_address, FeatureTypeType feature_type, RoleType role,
-    DescriptionType description);
+    const FeatureAddressType* feature_address,
+    FeatureTypeType feature_type,
+    RoleType role,
+    DescriptionType description
+);
 
 void NodeManagementDetailedDiscoveryFeatureInformationDelete(
-    NodeManagementDetailedDiscoveryFeatureInformationType* feature_info);
+    NodeManagementDetailedDiscoveryFeatureInformationType* feature_info
+);
 
-NodeManagementDetailedDiscoveryDataType* NodeManagementDetailedDiscoveryDataCreate(
-    const SpecificationVersionDataType* spec_versions, size_t spec_versions_size);
+bool NodeManagementDetailedDiscoveryEntityInformationIsValid(
+    const NodeManagementDetailedDiscoveryEntityInformationType* entity_info
+);
+
+bool NodeManagementDetailedDiscoveryFeatureInformationIsValid(
+    const NodeManagementDetailedDiscoveryFeatureInformationType* feature_info
+);
+
+bool NodeManagementDetailedDiscoveryDataIsValid(const NodeManagementDetailedDiscoveryDataType* discovery_data);
+
+NodeManagementDetailedDiscoveryDataType*
+NodeManagementDetailedDiscoveryDataCreate(const SpecificationVersionDataType* spec_versions, size_t spec_versions_size);
 
 void NodeManagementDetailedDiscoveryDataDelete(NodeManagementDetailedDiscoveryDataType* discovery_data);
 
@@ -287,15 +306,25 @@ NodeManagementBindingDataType* NodeManagementBindingDataCreateEmpty(void);
 void NodeManagementBindingDataDelete(NodeManagementBindingDataType* binding_data);
 
 NodeManagementDestinationDataType* NodeManagementDestinationDataCreate(
-    const char* device_addr, const DeviceTypeType* device_type, const NetworkManagementFeatureSetType* feature_set);
+    const char* device_addr,
+    const DeviceTypeType* device_type,
+    const NetworkManagementFeatureSetType* feature_set
+);
 void NodeManagementDestinationDataDelete(NodeManagementDestinationDataType* data);
 
 NodeManagementUseCaseDataType* NodeManagementUseCaseDataCreateEmpty(void);
 
-EebusError NodeManagementUseCaseDataAddUseCaseSupport(NodeManagementUseCaseDataType* use_case_data,
-    const FeatureAddressType* addr, UseCaseActorType actor, UseCaseNameType use_case_name_id,
-    SpecificationVersionType version, const char* sub_revision, bool available,
-    const UseCaseScenarioSupportType* scenarios, size_t scenarios_size);
+EebusError NodeManagementUseCaseDataAddUseCaseSupport(
+    NodeManagementUseCaseDataType* use_case_data,
+    const FeatureAddressType* addr,
+    UseCaseActorType actor,
+    UseCaseNameType use_case_name_id,
+    SpecificationVersionType version,
+    const char* sub_revision,
+    bool available,
+    const UseCaseScenarioSupportType* scenarios,
+    size_t scenarios_size
+);
 
 bool NodeManagementUseCaseDataHasUseCaseSupport(
     const NodeManagementUseCaseDataType* use_case_data,
@@ -304,14 +333,25 @@ bool NodeManagementUseCaseDataHasUseCaseSupport(
     UseCaseNameType use_case_name_id
 );
 
-void NodeManagementUseCaseDataSetAvailability(NodeManagementUseCaseDataType* use_case_data,
-    const FeatureAddressType* addr, UseCaseActorType actor, UseCaseNameType use_case_name_id, bool available);
+void NodeManagementUseCaseDataSetAvailability(
+    NodeManagementUseCaseDataType* use_case_data,
+    const FeatureAddressType* addr,
+    UseCaseActorType actor,
+    UseCaseNameType use_case_name_id,
+    bool available
+);
 
 void NodeManagementUseCaseDataRemoveWithAddress(
-    NodeManagementUseCaseDataType* use_case_data, const FeatureAddressType* addr);
+    NodeManagementUseCaseDataType* use_case_data,
+    const FeatureAddressType* addr
+);
 
-void NodeManagementUseCaseDataRemoveWithFilters(NodeManagementUseCaseDataType* use_case_data,
-    const FeatureAddressType* addr, const UseCaseFilterType* use_case_filters, size_t use_case_filters_size);
+void NodeManagementUseCaseDataRemoveWithFilters(
+    NodeManagementUseCaseDataType* use_case_data,
+    const FeatureAddressType* addr,
+    const UseCaseFilterType* use_case_filters,
+    size_t use_case_filters_size
+);
 
 #ifdef __cplusplus
 }

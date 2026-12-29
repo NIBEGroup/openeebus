@@ -216,6 +216,11 @@ EebusError ProcessReplyDetailedDiscoveryData(NodeManagement* self, const Message
     return kEebusErrorInputArgument;
   }
 
+  // The remote device is changed only after the whole reply was accepted
+  if (!NodeManagementDetailedDiscoveryDataIsValid(discovery_data)) {
+    return kEebusErrorInputArgument;
+  }
+
   DEVICE_REMOTE_UPDATE_DEVICE(dr, device_description);
 
   // Temporary work around

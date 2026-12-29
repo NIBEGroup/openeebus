@@ -26,7 +26,6 @@
 #include "src/common/eebus_malloc.h"
 #include "src/service/api/eebus_service_interface.h"
 #include "src/service/api/service_reader_interface.h"
-#include "src/ship/api/ship_node_interface.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -20,15 +20,16 @@
  * use the external RAM on some specific platforms what provides more flexible memory usage.
  */
 
-#include <freertos/FreeRTOS.h>
-#include <freertos/queue.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "src/common/api/eebus_queue_interface.h"
 #include "src/common/eebus_errors.h"
 #include "src/common/eebus_malloc.h"
 #include "src/common/eebus_queue/eebus_queue.h"
+#include "src/common/freertos/freertos.h"
+#include "src/common/freertos/queue.h"
 
 typedef bool (*Predicate)(void* ctx);
 
@@ -185,7 +186,8 @@ void Clear(EebusQueueObject* self) {
     return;
   }
 
-  uint8_t msg[queue->msg_size] = {};
+  uint8_t msg[queue->msg_size];
+  memset(msg, 0, queue->msg_size);
 
   while (!IsEmpty(self)) {
     Receive(self, &msg, 0);

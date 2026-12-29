@@ -32,7 +32,7 @@ target_compile_definitions(my_target PRIVATE EEBUS_DATA_LIST_MAX_ELEMENTS_NUM=50
 
 ## `EEBUS_WEBSOCKET_MAX_INPUT_MSG_SIZE`
 
-**Header:** `src/ship/websocket/websocket_internal.h`  
+**Header:** `src/ship/websocket/lws/websocket_internal.h`  
 **Default:** `65536` (64 KB)
 
 Maximum total size in bytes of a single reassembled WebSocket input message. WebSocket frames may

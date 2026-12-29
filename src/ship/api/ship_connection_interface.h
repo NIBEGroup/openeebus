@@ -89,6 +89,10 @@ struct ShipConnectionInterface {
    * @brief Transformed from ShipHandshakeState()
    */
   SmeState (*get_state)(ShipConnectionObject* self, EebusError* err);
+  /**
+   * @brief The "waiting" value the peer last granted, in ms, or 0 if not pending
+   */
+  uint32_t (*get_pending_waiting_ms)(ShipConnectionObject* self);
 };
 
 /**
@@ -115,7 +119,6 @@ struct ShipConnectionObject {
 
 /**
  * @brief Ship Connection Start caller definition
- * @return kEebusErrorOk if started ok, error code otherwise
  */
 #define SHIP_CONNECTION_START(obj, wsc) (SHIP_CONNECTION_INTERFACE(obj)->start(SHIP_CONNECTION_OBJECT(obj), wsc))
 
@@ -153,6 +156,12 @@ struct ShipConnectionObject {
  */
 #define SHIP_CONNECTION_ABORT_PENDING_HANDSHAKE(obj) \
   (SHIP_CONNECTION_INTERFACE(obj)->abort_pending_handshake(SHIP_CONNECTION_OBJECT(obj)))
+
+/**
+ * @brief Ship Connection Get Pending Waiting Ms caller definition
+ */
+#define SHIP_CONNECTION_GET_PENDING_WAITING_MS(obj) \
+  (SHIP_CONNECTION_INTERFACE(obj)->get_pending_waiting_ms(SHIP_CONNECTION_OBJECT(obj)))
 
 /**
  * @brief Ship Connection Get State caller definition

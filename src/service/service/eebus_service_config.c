@@ -44,7 +44,7 @@ EebusError EebusServiceConfigConstruct(
     const char* device_model,
     const char* serial_number,
     const char* device_type,
-    int32_t port
+    uint16_t port
 ) {
   memset(cfg, 0, sizeof(*cfg));
 
@@ -87,6 +87,7 @@ EebusError EebusServiceConfigConstruct(
   cfg->port = (port != 0) ? port : kDefaultPort;
 
   cfg->register_auto_accept = false;
+  cfg->trust_mode           = kEebusTrustModePreTrust;
   cfg->generated_id         = GenerateIdentifier(cfg);
   if (cfg->generated_id == NULL) {
     return kEebusErrorMemoryAllocate;
@@ -101,7 +102,7 @@ EebusServiceConfig* EebusServiceConfigCreate(
     const char* device_model,
     const char* serial_number,
     const char* device_type,
-    int32_t port
+    uint16_t port
 ) {
   EebusServiceConfig* const cfg = (EebusServiceConfig*)EEBUS_MALLOC(sizeof(EebusServiceConfig));
   if (cfg == NULL) {

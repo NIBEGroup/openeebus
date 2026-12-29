@@ -18,6 +18,7 @@
  * @brief EEBUS CLI EG Limitation of Power commands handling implementation
  */
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -331,7 +332,7 @@ static void OnSetPowerLimitResult(
   }
 
   if (*result_data->error_number != kErrorNumberTypeNoError) {
-    printf("%s Active Power Limit result error: %u from ", cmd_name_caps, *result_data->error_number);
+    printf("%s Active Power Limit result error: %" PRIu32 " from ", cmd_name_caps, *result_data->error_number);
     FeatureAddressPrint("%s\n", remote_feature_addr);
   }
 }
@@ -389,7 +390,7 @@ static void OnSetFailsafeLimitResult(
   }
 
   if (*result_data->error_number != kErrorNumberTypeNoError) {
-    printf("%s Failsafe Active Power Limit result error: %u from ", cmd_name_caps, *result_data->error_number);
+    printf("%s Failsafe Active Power Limit result error: %" PRIu32 " from ", cmd_name_caps, *result_data->error_number);
     FeatureAddressPrint("%s\n", remote_feature_addr);
   }
 }
@@ -443,7 +444,7 @@ static void OnSetFailsafeDurationResult(
   }
 
   if (*result_data->error_number != kErrorNumberTypeNoError) {
-    printf("%s Failsafe Duration Minimum result error: %u from ", cmd_name_caps, *result_data->error_number);
+    printf("%s Failsafe Duration Minimum result error: %" PRIu32 " from ", cmd_name_caps, *result_data->error_number);
     FeatureAddressPrint("%s\n", remote_feature_addr);
   }
 }
