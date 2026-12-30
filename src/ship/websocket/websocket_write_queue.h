@@ -33,6 +33,19 @@ extern "C" {
 #endif  // __cplusplus
 
 /**
+ * @brief Maximum number of outgoing messages queued per websocket connection
+ *
+ * A write does not wait for room in the queue: when the queue is full the write fails and the SHIP connection is
+ * closed. During SPINE discovery between devices with many entities and features, dozens of replies, subscriptions and
+ * bindings can be queued at once. The queue preallocates this many WebsocketWriteMessage entries (pointer and size),
+ * the payload itself is allocated per queued message. The value can be changed at compile time, see
+ * docs/configuration.md.
+ */
+#ifndef EEBUS_WEBSOCKET_WRITE_QUEUE_SIZE
+#define EEBUS_WEBSOCKET_WRITE_QUEUE_SIZE 100
+#endif
+
+/**
  * @brief A message in the write queue
  * @note The queue owns @p data from the moment the message is sent to it successfully until the message is received
  * from it. What the buffer holds is up to the backend, for example the libwebsockets backend keeps LWS_PRE bytes of

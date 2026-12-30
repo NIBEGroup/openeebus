@@ -23,7 +23,7 @@
 #include "src/common/eebus_malloc.h"
 
 /** Number of messages that can wait to be written, a further write is refused until the writer has caught up */
-static const size_t kWriteQueueSize = 50;
+static const size_t kWriteQueueSize = EEBUS_WEBSOCKET_WRITE_QUEUE_SIZE;
 
 static void WebsocketWriteMessageRelease(void* msg);
 
