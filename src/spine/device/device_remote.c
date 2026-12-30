@@ -386,7 +386,8 @@ FeatureRemoteObject* FeatureRemoteCreateWithInfo(
   const RoleType role = *feature_description->role;
 
   FeatureRemoteObject* fr = NULL;
-  if ((feature_type == kFeatureTypeTypeNodeManagement) && (role == kRoleTypeSpecial)) {
+  if ((feature_type == kFeatureTypeTypeNodeManagement) && (role == kRoleTypeSpecial)
+      && (ENTITY_GET_TYPE(ENTITY_OBJECT(entity)) == kEntityTypeTypeDeviceInformation)) {
     self->node_management = NodeManagementRemoteCreate(feature_id, entity);
 
     fr = FEATURE_REMOTE_OBJECT(self->node_management);

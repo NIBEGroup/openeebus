@@ -69,6 +69,21 @@ void FeatureAddressContainerRemoveForDevice(FeatureAddressContainer* self, const
   }
 }
 
+void FeatureAddressContainerRemoveForEntity(FeatureAddressContainer* self, const EntityAddressType* entity_addr) {
+  size_t i = VectorGetSize(&self->addresses);
+
+  while (i > 0) {
+    --i;
+    const FeatureAddressType* const addr = VectorGetElement(&self->addresses, i);
+
+    if (FeatureAddressMatchDevice(addr, entity_addr->device)
+        && EntityAddressMatchIds(entity_addr, addr->entity, addr->entity_size)) {
+      VectorRemove(&self->addresses, (void*)addr);
+      FeatureAddressDelete((FeatureAddressType*)addr);
+    }
+  }
+}
+
 size_t FeatureAddressContainerGetSize(const FeatureAddressContainer* self) {
   return VectorGetSize(&self->addresses);
 }

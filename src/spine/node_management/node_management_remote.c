@@ -26,6 +26,7 @@
 #include "src/spine/feature/feature_remote_internal.h"
 #include "src/spine/model/model.h"
 #include "src/spine/model/node_management_types.h"
+#include "src/spine/node_management/node_management_remote_internal.h"
 
 typedef struct NodeManagementRemote NodeManagementRemote;
 
@@ -118,11 +119,13 @@ const UseCaseInformationDataType* UseCaseInformationListFind(
   return NULL;
 }
 
+// Publishes for the given entity only, or for every entity the use case applies to if it is NULL
 void PublishUseCaseSupportedEvent(
     NodeManagementRemote* self,
     const FeatureAddressType* const addr,
     UseCaseActorType actor,
     UseCaseNameType use_case_name_id,
+    const EntityRemoteObject* entity,
     ElementChangeType change_type
 ) {
   DeviceRemoteObject* dr = FEATURE_REMOTE_GET_DEVICE(FEATURE_REMOTE_OBJECT(self));
@@ -158,7 +161,9 @@ void PublishUseCaseSupportedEvent(
 
     for (size_t i = 0; i < VectorGetSize(entities); i++) {
       payload.entity = (EntityRemoteObject*)VectorGetElement(entities, i);
-      EVENTS_PUBLISH(events_manager, &payload);
+      if ((entity == NULL) || (entity == payload.entity)) {
+        EVENTS_PUBLISH(events_manager, &payload);
+      }
     }
   } else {
     payload.entity = DEVICE_REMOTE_GET_ENTITY(DEVICE_REMOTE_OBJECT(dr), addr->entity, addr->entity_size);
@@ -167,7 +172,9 @@ void PublishUseCaseSupportedEvent(
       return;
     }
 
-    EVENTS_PUBLISH(events_manager, &payload);
+    if ((entity == NULL) || (entity == payload.entity)) {
+      EVENTS_PUBLISH(events_manager, &payload);
+    }
   }
 }
 
@@ -175,6 +182,7 @@ void ProcessUseCaseSupport(
     NodeManagementRemote* self,
     const UseCaseInformationListDataType* const use_case_data_a,
     const UseCaseInformationListDataType* const use_case_data_b,
+    const EntityRemoteObject* entity,
     ElementChangeType change_type
 ) {
   for (size_t i = 0; i < use_case_data_b->use_case_information_data_size; i++) {
@@ -196,19 +204,31 @@ void ProcessUseCaseSupport(
 
       const UseCaseNameType* const use_case_name = use_case_support_b->use_case_name;
       if (UseCaseInformationListFind(use_case_data_a, addr, actor, use_case_name) == NULL) {
-        PublishUseCaseSupportedEvent(self, addr, *actor, *use_case_name, change_type);
+        PublishUseCaseSupportedEvent(self, addr, *actor, *use_case_name, entity, change_type);
       }
     }
   }
 }
 
+void NodeManagementRemotePublishEntityUseCases(
+    NodeManagementRemoteObject* self,
+    const EntityRemoteObject* entity,
+    ElementChangeType change_type
+) {
+  NodeManagementRemote* const nmr = NODE_MANAGEMENT_REMOTE(self);
+
+  if (nmr->use_case_data_prev != NULL) {
+    ProcessUseCaseSupport(nmr, NULL, nmr->use_case_data_prev, entity, change_type);
+  }
+}
+
 EebusError UpdateUseCaseData(NodeManagementRemote* self, const UseCaseInformationListDataType* use_case_data_new) {
   if (use_case_data_new != NULL) {
-    ProcessUseCaseSupport(self, self->use_case_data_prev, use_case_data_new, kElementChangeAdd);
+    ProcessUseCaseSupport(self, self->use_case_data_prev, use_case_data_new, NULL, kElementChangeAdd);
   }
 
   if (self->use_case_data_prev != NULL) {
-    ProcessUseCaseSupport(self, use_case_data_new, self->use_case_data_prev, kElementChangeRemove);
+    ProcessUseCaseSupport(self, use_case_data_new, self->use_case_data_prev, NULL, kElementChangeRemove);
   }
 
   ModelFunctionDataDelete(kFunctionTypeNodeManagementUseCaseData, (void*)self->use_case_data_prev);

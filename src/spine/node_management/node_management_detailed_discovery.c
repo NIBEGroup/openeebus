@@ -18,10 +18,13 @@
  * @brief Node Management Detailed Discovery data handling
  */
 
+#include <string.h>
+
 #include "src/common/array_util.h"
 #include "src/common/eebus_arguments.h"
 #include "src/spine/api/device_local_interface.h"
 #include "src/spine/entity/entity.h"
+#include "src/spine/entity/entity_remote.h"
 #include "src/spine/events/events.h"
 #include "src/spine/feature/feature.h"
 #include "src/spine/model/command_frame_types.h"
@@ -29,6 +32,7 @@
 #include "src/spine/model/specification_version.h"
 #include "src/spine/node_management/node_management.h"
 #include "src/spine/node_management/node_management_internal.h"
+#include "src/spine/node_management/node_management_remote_internal.h"
 
 EebusError RequestDetailedDiscovery(
     NodeManagementObject* self,
@@ -198,6 +202,27 @@ EebusError ProcessReadDetailedDiscoveryData(NodeManagement* self, const Message*
   return err;
 }
 
+static void PublishEntityChange(
+    NodeManagement* self,
+    EntityRemoteObject* entity,
+    ElementChangeType change_type,
+    const NodeManagementDetailedDiscoveryDataType* discovery_data
+) {
+  DeviceRemoteObject* const dr = ENTITY_REMOTE_GET_DEVICE(entity);
+
+  const EventPayload payload = {
+      .ski           = DEVICE_REMOTE_GET_SKI(dr),
+      .event_type    = kEventTypeEntityChange,
+      .change_type   = change_type,
+      .device        = dr,
+      .entity        = entity,
+      .function_data = discovery_data,
+      .function_type = kFunctionTypeNodeManagementDetailedDiscoveryData,
+  };
+
+  EVENTS_PUBLISH(DEVICE_LOCAL_GET_EVENTS_MANAGER(FEATURE_LOCAL_GET_DEVICE(FEATURE_LOCAL_OBJECT(self))), &payload);
+}
+
 EebusError ProcessReplyDetailedDiscoveryData(NodeManagement* self, const Message* msg) {
   DeviceRemoteObject* const dr = msg->device_remote;
   EventsManagerObject* const events_manager
@@ -256,18 +281,7 @@ EebusError ProcessReplyDetailedDiscoveryData(NodeManagement* self, const Message
   // Publish event for each added remote entity
   for (size_t i = 0; i < VectorGetSize(entities); ++i) {
     EntityRemoteObject* const entity = VectorGetElement(entities, i);
-
-    const EventPayload payload = {
-        .ski           = DEVICE_REMOTE_GET_SKI(dr),
-        .event_type    = kEventTypeEntityChange,
-        .change_type   = kElementChangeAdd,
-        .device        = dr,
-        .entity        = entity,
-        .function_data = discovery_data,
-        .function_type = kFunctionTypeNodeManagementDetailedDiscoveryData,
-    };
-
-    EVENTS_PUBLISH(events_manager, &payload);
+    PublishEntityChange(self, entity, kElementChangeAdd, discovery_data);
   }
 
   if ((msg->request_header != NULL) && (msg->request_header->msg_cnt_ref != NULL)) {
@@ -291,11 +305,154 @@ EebusError ProcessReplyDetailedDiscoveryData(NodeManagement* self, const Message
   return kEebusErrorOk;
 }
 
+static EebusError AddRemoteEntity(
+    NodeManagement* self,
+    DeviceRemoteObject* dr,
+    const NodeManagementDetailedDiscoveryEntityInformationType* entity_info,
+    const NodeManagementDetailedDiscoveryDataType* discovery_data
+) {
+  // Only this entity: the data may list known ones too, and adding those again recreates their features
+  const NodeManagementDetailedDiscoveryDataType entity_data = {
+      .device_information       = discovery_data->device_information,
+      .entity_information       = &entity_info,
+      .entity_information_size  = 1,
+      .feature_information      = discovery_data->feature_information,
+      .feature_information_size = discovery_data->feature_information_size,
+  };
+
+  Vector* const entities = (Vector*)DEVICE_REMOTE_ADD_ENTITY_AND_FEATURES(dr, false, &entity_data);
+  if (entities == NULL) {
+    return kEebusErrorInputArgument;
+  }
+
+  EntityRemoteObject* const entity = (EntityRemoteObject*)VectorGetElement(entities, 0);
+  VectorDestruct(entities);
+  EEBUS_FREE(entities);
+
+  PublishEntityChange(self, entity, kElementChangeAdd, discovery_data);
+
+  // The use cases may have been announced before the entity
+  NodeManagementRemotePublishEntityUseCases(DEVICE_REMOTE_GET_NODE_MANAGEMENT(dr), entity, kElementChangeAdd);
+  return kEebusErrorOk;
+}
+
+static void RemoveRemoteEntity(
+    NodeManagement* self,
+    DeviceRemoteObject* dr,
+    EntityRemoteObject* entity,
+    const NodeManagementDetailedDiscoveryDataType* discovery_data
+) {
+  NodeManagementRemotePublishEntityUseCases(DEVICE_REMOTE_GET_NODE_MANAGEMENT(dr), entity, kElementChangeRemove);
+  PublishEntityChange(self, entity, kElementChangeRemove, discovery_data);
+
+  DeviceLocalObject* const dl = FEATURE_LOCAL_GET_DEVICE(FEATURE_LOCAL_OBJECT(self));
+  SUBSCRIPTION_MANAGER_REMOVE_ENTITY_SUBSCRIPTIONS(DEVICE_LOCAL_GET_SUBSCRIPTION_MANAGER(dl), entity);
+  BINDING_MANAGER_REMOVE_ENTITY_BINDINGS(DEVICE_LOCAL_GET_BINDING_MANAGER(dl), entity);
+
+  const EntityAddressType* const entity_addr = ENTITY_GET_ADDRESS(ENTITY_OBJECT(entity));
+
+  const Vector* const local_entities = DEVICE_LOCAL_GET_ENTITIES(dl);
+  for (size_t i = 0; i < VectorGetSize(local_entities); ++i) {
+    const Vector* const features = ENTITY_LOCAL_GET_FEATURES((EntityLocalObject*)VectorGetElement(local_entities, i));
+    for (size_t j = 0; j < VectorGetSize(features); ++j) {
+      FEATURE_LOCAL_CLEAN_REMOTE_ENTITY_CACHES((FeatureLocalObject*)VectorGetElement(features, j), entity_addr);
+    }
+  }
+
+  DEVICE_REMOTE_RELEASE_ENTITY(dr, entity_addr->entity, entity_addr->entity_size);
+  EntityRemoteDelete(entity);
+}
+
+static EebusError RemoveRemoteEntityTree(
+    NodeManagement* self,
+    DeviceRemoteObject* dr,
+    const EntityAddressType* root_addr,
+    const NodeManagementDetailedDiscoveryDataType* discovery_data
+) {
+  if (!EntityAddressIsValid(root_addr) || (*root_addr->entity[0] == DEVICE_INFORMATION_ENTITY_ID)) {
+    return kEebusErrorInputArgument;
+  }
+
+  const char* const device_addr = DEVICE_GET_ADDRESS(DEVICE_OBJECT(dr));
+  if ((root_addr->device != NULL) && (device_addr != NULL) && (strcmp(root_addr->device, device_addr) != 0)) {
+    return kEebusErrorInputArgument;
+  }
+
+  // Backwards, so that the sub-entities go before their parent
+  const Vector* const entities = DEVICE_REMOTE_GET_ENTITIES(dr);
+  for (size_t i = VectorGetSize(entities); i > 0; --i) {
+    EntityRemoteObject* const entity    = (EntityRemoteObject*)VectorGetElement(entities, i - 1);
+    const EntityAddressType* const addr = ENTITY_GET_ADDRESS(ENTITY_OBJECT(entity));
+
+    if ((addr->entity_size >= root_addr->entity_size)
+        && EntityAddressMatchIds(root_addr, addr->entity, root_addr->entity_size)) {
+      RemoveRemoteEntity(self, dr, entity, discovery_data);
+    }
+  }
+
+  return kEebusErrorOk;
+}
+
+static EebusError ProcessEntityChange(
+    NodeManagement* self,
+    DeviceRemoteObject* dr,
+    const NodeManagementDetailedDiscoveryEntityInformationType* entity_info,
+    const NodeManagementDetailedDiscoveryDataType* discovery_data
+) {
+  if ((entity_info == NULL) || (entity_info->description == NULL)) {
+    return kEebusErrorInputArgument;
+  }
+
+  const EntityAddressType* const entity_addr           = entity_info->description->entity_address;
+  const NetworkManagementStateChangeType* const change = entity_info->description->last_state_change;
+
+  // Before the check below, which requires the entity type: a removed entity may be announced without it
+  if ((change != NULL) && (*change == kNetworkManagementStateChangeTypeRemoved)) {
+    return RemoveRemoteEntityTree(self, dr, entity_addr, discovery_data);
+  }
+
+  const EebusError err = DEVICE_REMOTE_CHECK_ENTITY_INFORMATION(dr, false, entity_info);
+  if (err != kEebusErrorOk) {
+    return err;
+  }
+
+  if (DEVICE_REMOTE_GET_ENTITY(dr, entity_addr->entity, entity_addr->entity_size) != NULL) {
+    return kEebusErrorOk;
+  }
+
+  return AddRemoteEntity(self, dr, entity_info, discovery_data);
+}
+
 EebusError ProcessNotifyDetailedDiscoveryData(NodeManagement* self, const Message* msg) {
-  UNUSED(self);
-  UNUSED(msg);
-  // TODO: Implement method
-  return kEebusErrorNotImplemented;
+  DeviceRemoteObject* const dr = msg->device_remote;
+
+  const NodeManagementDetailedDiscoveryDataType* const discovery_data
+      = (const NodeManagementDetailedDiscoveryDataType*)msg->cmd->data_choice;
+
+  // Published before processing, so that a notification that can't be processed is reported too
+  const EventPayload payload = {
+      .ski            = DEVICE_REMOTE_GET_SKI(dr),
+      .event_type     = kEventTypeDataChange,
+      .change_type    = kElementChangeUpdate,
+      .device         = dr,
+      .entity         = msg->entity_remote,
+      .feature        = msg->feature_remote,
+      .function_data  = discovery_data,
+      .function_type  = kFunctionTypeNodeManagementDetailedDiscoveryData,
+      .cmd_classifier = &msg->cmd_classifier,
+  };
+
+  EVENTS_PUBLISH(DEVICE_LOCAL_GET_EVENTS_MANAGER(FEATURE_LOCAL_GET_DEVICE(FEATURE_LOCAL_OBJECT(self))), &payload);
+
+  EebusError result = kEebusErrorOk;
+  for (size_t i = 0; i < discovery_data->entity_information_size; ++i) {
+    const EebusError err = ProcessEntityChange(self, dr, discovery_data->entity_information[i], discovery_data);
+    if (err != kEebusErrorOk) {
+      result = err;
+    }
+  }
+
+  return result;
 }
 
 EebusError HandleMsgDetailedDiscoveryData(NodeManagement* self, const Message* msg) {

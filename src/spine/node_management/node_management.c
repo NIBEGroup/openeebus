@@ -51,6 +51,7 @@ static const FeatureLocalInterface node_management_methods = {
     .try_approve_write                     = FeatureLocalTryApproveWrite,
     .deny_write                            = FeatureLocalDenyWrite,
     .clean_remote_device_caches            = NodeManagementCleanRemoteDeviceCaches,
+    .clean_remote_entity_caches            = FeatureLocalCleanRemoteEntityCaches,
     .data_copy                             = FeatureLocalDataCopy,
     .update_data                           = FeatureLocalUpdateData,
     .set_data                              = FeatureLocalSetData,

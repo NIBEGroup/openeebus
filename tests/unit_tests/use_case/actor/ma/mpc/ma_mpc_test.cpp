@@ -37,8 +37,10 @@
 #include "src/spine/device/device_local_internal.h"
 #include "src/spine/entity/entity_local.h"
 #include "tests/unit_tests/json.h"
+#include "tests/unit_tests/use_case/actor/ma/mpc/receive/discovery_notify_entity_added.inc"
 #include "tests/unit_tests/use_case/actor/ma/mpc/receive/discovery_request.inc"
 #include "tests/unit_tests/use_case/actor/ma/mpc/receive/discovery_response.inc"
+#include "tests/unit_tests/use_case/actor/ma/mpc/receive/discovery_response_no_entities.inc"
 #include "tests/unit_tests/use_case/actor/ma/mpc/receive/electrical_connection_description_reply.inc"
 #include "tests/unit_tests/use_case/actor/ma/mpc/receive/electrical_connection_parameter_description_reply.inc"
 #include "tests/unit_tests/use_case/actor/ma/mpc/receive/measurement_constraints_reply.inc"
@@ -302,6 +304,41 @@ TEST_F(MaMpcTestFixture, MaMpcTest) {
   HandleMessage(receive::measurement_reply_ref_14);
 
   // 22. Expect the remote entity disconnect event while tearing down the use case
+  EXPECT_CALL(*ma_mpc_listener_mock_->gmock, OnRemoteMuRemoved(_, _));
+}
+
+// The remote device announces its MPC entity only after the detailed discovery and the use cases
+TEST_F(MaMpcTestFixture, EntityAddedAfterDiscovery) {
+  ExpectSendMessage(send::discovery_reply);
+  HandleMessage(receive::discovery_request);
+
+  // 1. The detailed discovery response has only the DeviceInformation entity
+  EXPECT_CALL(*ma_mpc_listener_mock_->gmock, OnRemoteMuAdded(_, _)).Times(0);
+  ExpectSendMessage(send::node_management_subscription_call);
+  ExpectSendMessage(send::use_case_data_read);
+  HandleMessage(receive::discovery_response_no_entities);
+
+  ExpectSendMessage(send::result_data_msg_cnt_ref_3);
+  HandleMessage(receive::node_management_subscription_request);
+
+  ExpectSendMessage(send::use_case_data_reply);
+  HandleMessage(receive::use_case_request);
+
+  // 2. The use case is for an entity that is still unknown: nothing to do yet
+  HandleMessage(receive::use_case_reply);
+  testing::Mock::VerifyAndClearExpectations(ma_mpc_listener_mock_->gmock);
+
+  // 3. The entity is announced: the use case starts as if it had been in the discovery response
+  EXPECT_CALL(*ma_mpc_listener_mock_->gmock, OnRemoteMuAdded(_, _));
+  ExpectSendMessage(send::electrical_connection_subscription_call);
+  ExpectSendMessage(send::electrical_connection_description_read);
+  ExpectSendMessage(send::electrical_connection_parameter_description_read);
+  ExpectSendMessage(send::measurement_subscription_call);
+  ExpectSendMessage(send::measurement_description_read);
+  ExpectSendMessage(send::measurement_constraints_read);
+  HandleMessage(receive::discovery_notify_entity_added);
+
+  // 4. Expect the remote entity disconnect event while tearing down the use case
   EXPECT_CALL(*ma_mpc_listener_mock_->gmock, OnRemoteMuRemoved(_, _));
 }
 
