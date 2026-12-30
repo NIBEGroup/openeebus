@@ -17,6 +17,7 @@
 #include <stdbool.h>
 #include <string.h>
 
+#include "node_connection.h"
 #include "node_connection_container.h"
 #include "node_connection_internal.h"
 #include "ship_node_internal.h"
@@ -1153,6 +1154,10 @@ static bool ShipNodeFindServiceForPeer(ShipNode* self, NodeConnectionObject* nc,
 // Attempt a client connection for nc.  Must be called with mutex held;
 // nc must be non-NULL with no attempt already running.
 static void ShipNodeConnectToPendingSkiInternal(ShipNode* self, NodeConnectionObject* nc) {
+  if (NodeConnectionIsPairingCancelled(nc)) {
+    return;
+  }
+
   const char* ski = NODE_CONNECTION_GET_SKI(nc);
   if (NODE_CONNECTION_IS_INBOUND_HANDSHAKE(nc)) {
     SHIP_NODE_DEBUG_PRINTF("%s(), not dialling %.8s, its inbound handshake is running\n", __func__, ski);
@@ -1437,6 +1442,11 @@ int ShipNodeOnWebsocketServerConnectionCallback(const char* ski, WebsocketCreato
     nc = NODE_CONNECTION_CONTAINER_FIND_WITH_FINGERPRINT(sn->connections, peer_fingerprint);
   }
 
+  if ((nc != NULL) && NodeConnectionIsPairingCancelled(nc)) {
+    EEBUS_MUTEX_UNLOCK(sn->mutex);
+    return -1;
+  }
+
   // The stored certificate fingerprint must match even when the SKI is already recognised.
   if ((nc != NULL) && !StringIsEmpty(NODE_CONNECTION(nc)->expected_fingerprint)
       && !ShipNodeFingerprintMatches(peer_fingerprint, NODE_CONNECTION(nc)->expected_fingerprint)) {
@@ -1700,20 +1710,18 @@ void ShipNodeCancelPairingSki(ShipNodeObject* self, const char* ski) {
 
   EEBUS_MUTEX_LOCK(sn->mutex);
   NodeConnectionObject* nc = NODE_CONNECTION_CONTAINER_FIND_WITH_SKI(sn->connections, ski);
-  ShipConnectionObject* sc = (nc == NULL) ? NULL : NODE_CONNECTION(nc)->connection;
-  const bool provisional   = (nc != NULL) && NODE_CONNECTION(nc)->provisional;
-  if (nc != NULL) {
-    NODE_CONNECTION(nc)->pending_approval_id = 0;
+  ShipConnectionObject* sc = NULL;
+  if ((nc != NULL) && NODE_CONNECTION(nc)->provisional && !NodeConnectionIsPairingCancelled(nc)) {
+    sc = NodeConnectionCancelPairing(nc);
+    if (sc == NULL) {
+      NODE_CONNECTION_CONTAINER_REMOVE_WITH_SKI(sn->connections, ski);
+    }
   }
 
   EEBUS_MUTEX_UNLOCK(sn->mutex);
 
-  if (provisional && (sc != NULL)) {
+  if (sc != NULL) {
     SHIP_CONNECTION_ABORT_PENDING_HANDSHAKE(sc);
-  } else if (provisional) {
-    EEBUS_MUTEX_LOCK(sn->mutex);
-    NODE_CONNECTION_CONTAINER_REMOVE_WITH_SKI(sn->connections, ski);
-    EEBUS_MUTEX_UNLOCK(sn->mutex);
   }
 }
 
@@ -1727,8 +1735,8 @@ void ApprovePendingHandshakeWithSki(ShipNodeObject* self, const char* ski) {
   EEBUS_MUTEX_LOCK(sn->mutex);
   NodeConnectionObject* obj = NODE_CONNECTION_CONTAINER_FIND_WITH_SKI(sn->connections, ski);
   NodeConnection* nc        = (obj == NULL) ? NULL : NODE_CONNECTION(obj);
-  if (!sn->cancel && (nc != NULL) && (nc->connection != NULL) && (nc->pending_approval_id == 0)
-      && (sn->next_approval_id != UINT64_MAX)) {
+  if (!sn->cancel && (nc != NULL) && !nc->pairing_cancelled && (nc->connection != NULL)
+      && (nc->pending_approval_id == 0) && (sn->next_approval_id != UINT64_MAX)) {
     queue_msg.ship_connection = nc->connection;
     queue_msg.approval_id = nc->pending_approval_id = ++sn->next_approval_id;
   }
